@@ -1,19 +1,30 @@
 package cn.firefly.launcher;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * LAN discovery client for Firefly servers (UDP broadcast).
@@ -36,24 +47,50 @@ final class Discovery {
 
     private Discovery() { }
 
-    /** Broadcasts a discovery probe and collects server replies until timeoutMs elapses. */
     static List<Server> discover(int timeoutMs) {
+        return discover(null, timeoutMs);
+    }
+
+    /**
+     * Broadcasts a discovery probe on the active Wi-Fi network and collects replies until
+     * timeoutMs elapses. Holds a Wi-Fi multicast lock and pins the socket to Wi-Fi when
+     * possible so mobile data or Wi-Fi power saving does not swallow LAN broadcasts.
+     */
+    static List<Server> discover(Context ctx, int timeoutMs) {
         Map<String, Server> found = new LinkedHashMap<>();
         DatagramSocket sock = null;
+        WifiManager.MulticastLock multicastLock = null;
         try {
+            if (ctx != null) {
+                try {
+                    WifiManager wm = (WifiManager) ctx.getApplicationContext()
+                            .getSystemService(Context.WIFI_SERVICE);
+                    if (wm != null) {
+                        multicastLock = wm.createMulticastLock("firefly-discovery");
+                        multicastLock.setReferenceCounted(false);
+                        multicastLock.acquire();
+                    }
+                } catch (Exception ignored) { }
+            }
             sock = new DatagramSocket();
             sock.setBroadcast(true);
+            Network wifi = pickWifiNetwork(ctx);
+            if (wifi != null) {
+                try {
+                    wifi.bindSocket(sock);
+                } catch (Exception ignored) { }
+            }
             byte[] probe = MAGIC.getBytes("UTF-8");
-            List<InetAddress> targets = broadcastTargets();
-            for (int round = 0; round < 2; round++) {
+            List<InetAddress> targets = broadcastTargets(ctx);
+            for (int round = 0; round < 3; round++) {
                 for (InetAddress t : targets) {
                     try {
                         sock.send(new DatagramPacket(probe, probe.length, t, PORT));
                     } catch (Exception ignored) { }
                 }
-                if (round == 0) {
+                if (round < 2) {
                     try {
-                        Thread.sleep(120);
+                        Thread.sleep(130);
                     } catch (InterruptedException ignored) { }
                 }
             }
@@ -87,6 +124,11 @@ final class Discovery {
         } catch (Exception ignored) {
         } finally {
             if (sock != null) sock.close();
+            if (multicastLock != null) {
+                try {
+                    multicastLock.release();
+                } catch (Exception ignored) { }
+            }
         }
         return new ArrayList<>(found.values());
     }
@@ -108,10 +150,59 @@ final class Discovery {
         }
     }
 
-    private static List<InetAddress> broadcastTargets() {
-        List<InetAddress> out = new ArrayList<>();
+    /** Returns the phone's current Wi-Fi IPv4 address for diagnostics, or empty string. */
+    static String wifiIpv4(Context ctx) {
         try {
-            out.add(InetAddress.getByName("255.255.255.255"));
+            if (ctx == null) return "";
+            ConnectivityManager cm = (ConnectivityManager) ctx.getApplicationContext()
+                    .getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return "";
+            Network wifi = pickWifiNetwork(ctx);
+            if (wifi == null) return "";
+            LinkProperties lp = cm.getLinkProperties(wifi);
+            if (lp == null) return "";
+            for (LinkAddress la : lp.getLinkAddresses()) {
+                InetAddress a = la.getAddress();
+                if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
+                    return a.getHostAddress();
+                }
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    private static Network pickWifiNetwork(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getApplicationContext()
+                    .getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return null;
+            Network active = cm.getActiveNetwork();
+            NetworkCapabilities ac = active == null ? null : cm.getNetworkCapabilities(active);
+            if (ac != null && ac.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                return active;
+            }
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    return n;
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private static void addTarget(List<InetAddress> out, Set<String> seen, InetAddress a) {
+        if (a == null) return;
+        String key = a.getHostAddress();
+        if (key != null && seen.add(key)) out.add(a);
+    }
+
+    private static List<InetAddress> broadcastTargets(Context ctx) {
+        List<InetAddress> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        try {
+            addTarget(out, seen, InetAddress.getByName("255.255.255.255"));
         } catch (Exception ignored) { }
         try {
             Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
@@ -120,7 +211,34 @@ final class Discovery {
                     if (!nif.isUp() || nif.isLoopback()) continue;
                     for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
                         InetAddress b = ia.getBroadcast();
-                        if (b != null && !out.contains(b)) out.add(b);
+                        if (b != null) addTarget(out, seen, b);
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+        try {
+            if (ctx != null) {
+                ConnectivityManager cm = (ConnectivityManager) ctx.getApplicationContext()
+                        .getSystemService(Context.CONNECTIVITY_SERVICE);
+                Network wifi = pickWifiNetwork(ctx);
+                if (cm != null && wifi != null) {
+                    LinkProperties lp = cm.getLinkProperties(wifi);
+                    if (lp != null) {
+                        for (LinkAddress la : lp.getLinkAddresses()) {
+                            InetAddress a = la.getAddress();
+                            int prefix = la.getPrefixLength();
+                            if (!(a instanceof Inet4Address) || prefix <= 0 || prefix >= 31) continue;
+                            byte[] ip = a.getAddress();
+                            int v = ((ip[0] & 255) << 24) | ((ip[1] & 255) << 16)
+                                    | ((ip[2] & 255) << 8) | (ip[3] & 255);
+                            int mask = 0xFFFFFFFF << (32 - prefix);
+                            int bc = v | ~mask;
+                            byte[] bb = new byte[] {
+                                    (byte) (bc >>> 24), (byte) (bc >>> 16),
+                                    (byte) (bc >>> 8), (byte) bc
+                            };
+                            addTarget(out, seen, InetAddress.getByAddress(bb));
+                        }
                     }
                 }
             }

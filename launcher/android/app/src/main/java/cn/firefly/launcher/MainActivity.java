@@ -381,7 +381,7 @@ public class MainActivity extends Activity {
         /** LAN discovery for the web UI's Settings page ("搜索局域网服务器"). Blocking ~1.8s. */
         @JavascriptInterface
         public String discoverServers() {
-            return Discovery.toJson(Discovery.discover(1800));
+            return Discovery.toJson(Discovery.discover(MainActivity.this, 1800));
         }
 
         /** Public URL saved locally on this phone (shared by the web Settings page and share links). */
@@ -925,13 +925,15 @@ public class MainActivity extends Activity {
         updateActionButtons();
         setStatus("正在搜索局域网服务器…", false);
         new Thread(() -> {
-            final List<Discovery.Server> servers = Discovery.discover(1800);
+            final List<Discovery.Server> servers = Discovery.discover(MainActivity.this, 1800);
             runOnUiThread(() -> {
                 discovering = false;
                 if (isFinishing() || isDestroyed()) return;
                 renderLanItems(servers);
                 if (servers.isEmpty()) {
-                    setStatus("未发现局域网服务器：请确认手机与电脑在同一 Wi-Fi，且服务器正在运行、防火墙已放行 UDP 8097。", true);
+                    String ip = Discovery.wifiIpv4(MainActivity.this);
+                    String where = TextUtils.isEmpty(ip) ? "请先连接 Wi-Fi" : "手机 Wi-Fi IP " + ip;
+                    setStatus("未发现局域网服务器（" + where + "）：请确认手机与电脑在同一 Wi-Fi（不是访客网络），电脑防火墙已放行 UDP 8097；仍不行可在下方填写电脑地址。", true);
                 } else {
                     setStatus("发现 " + servers.size() + " 台服务器，点击地址选择后连接。", false);
                 }
