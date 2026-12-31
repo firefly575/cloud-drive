@@ -403,7 +403,7 @@ Android 客户端源码在 `launcher/android/`，包名 `cn.firefly.launcher`，
 - **内网搜索**：通过 UDP 8097 广播搜索同一 Wi-Fi 下的服务器，点击列表中的地址选择后连接。
 - **公网 / 自定义**：填写公网 IP 或域名（提示后面带端口 `:8080`），填入后保存在本机 `public_url`，分享链接会优先使用该地址。
 
-网页端「设置 → 公网地址」与「更换连接方式」使用同样的本地记忆逻辑；未连接服务器时设置页依然可打开并修改。局域网发现需要 `ACCESS_WIFI_STATE` 与 `CHANGE_WIFI_MULTICAST_STATE` 权限（已写入 `AndroidManifest.xml`），搜索时请保持 Wi-Fi 开启且与服务端处于同一网段。当前版本 `versionName 2.3.1` / `versionCode 6`。
+网页端「设置 → 公网地址」与「更换连接方式」使用同样的本地记忆逻辑；未连接服务器时设置页依然可打开并修改。局域网发现需要 `ACCESS_WIFI_STATE` 与 `CHANGE_WIFI_MULTICAST_STATE` 权限（已写入 `AndroidManifest.xml`），搜索时请保持 Wi-Fi 开启且与服务端处于同一网段。当前版本 `versionName 2.3.2` / `versionCode 7`。
 
 ### 2. 构建 Release APK
 
@@ -524,4 +524,5 @@ Releases 中的安装包**同样由脱敏后的占位符源码构建**，不包�
 ## 许可证
 
 本项目以 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布，详见 [LICENSE](./LICENSE)。
+
 

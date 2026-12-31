@@ -11,12 +11,17 @@ import android.net.wifi.WifiManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -25,6 +30,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * LAN discovery client for Firefly servers (UDP broadcast).
@@ -130,7 +140,111 @@ final class Discovery {
                 } catch (Exception ignored) { }
             }
         }
+        // UDP broadcast can be filtered between Wi-Fi and wired LAN on some routers.
+        // Fall back to a quick HTTP probe of the phone's Wi-Fi subnet.
+        if (found.isEmpty()) {
+            scanSubnetHttp(ctx, found);
+        }
         return new ArrayList<>(found.values());
+    }
+
+    private static void scanSubnetHttp(Context ctx, Map<String, Server> found) {
+        List<String> ips = subnetIps(ctx);
+        if (ips.isEmpty()) return;
+        ExecutorService pool = Executors.newFixedThreadPool(32);
+        try {
+            ExecutorCompletionService<String> ecs = new ExecutorCompletionService<>(pool);
+            for (String ip : ips) {
+                ecs.submit(() -> probeHttp(ip));
+            }
+            long deadline = System.currentTimeMillis() + 2500;
+            int remaining = ips.size();
+            while (remaining > 0) {
+                long left = deadline - System.currentTimeMillis();
+                if (left <= 0) break;
+                Future<String> f = ecs.poll(left, TimeUnit.MILLISECONDS);
+                if (f == null) break;
+                remaining--;
+                try {
+                    String url = f.get();
+                    if (url != null) {
+                        String key = "http|" + url;
+                        if (!found.containsKey(key)) {
+                            found.put(key, new Server("Firefly 服务器", url));
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static String probeHttp(String ip) {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL("http://" + ip + ":8080/healthz");
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(220);
+            conn.setReadTimeout(350);
+            conn.setRequestMethod("GET");
+            conn.setUseCaches(false);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Connection", "close");
+            if (conn.getResponseCode() != 200) return null;
+            InputStream in = conn.getInputStream();
+            BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            int total = 0;
+            while ((line = br.readLine()) != null && total < 2048) {
+                sb.append(line);
+                total += line.length();
+            }
+            br.close();
+            String body = sb.toString();
+            if (body.contains("\"status\":\"ok\"") && body.contains("\"checks\"")
+                    && body.contains("\"webdav\"")) {
+                return "http://" + ip + ":8080";
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return null;
+    }
+
+    private static List<String> subnetIps(Context ctx) {
+        List<String> out = new ArrayList<>();
+        try {
+            if (ctx == null) return out;
+            ConnectivityManager cm = (ConnectivityManager) ctx.getApplicationContext()
+                    .getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network wifi = pickWifiNetwork(ctx);
+            if (cm == null || wifi == null) return out;
+            LinkProperties lp = cm.getLinkProperties(wifi);
+            if (lp == null) return out;
+            for (LinkAddress la : lp.getLinkAddresses()) {
+                InetAddress a = la.getAddress();
+                if (!(a instanceof Inet4Address) || a.isLoopbackAddress()) continue;
+                int prefix = la.getPrefixLength();
+                int scanPrefix = (prefix >= 31 || prefix <= 0) ? 24 : Math.max(prefix, 24);
+                byte[] b = a.getAddress();
+                int ip = ((b[0] & 255) << 24) | ((b[1] & 255) << 16)
+                        | ((b[2] & 255) << 8) | (b[3] & 255);
+                int mask = 0xFFFFFFFF << (32 - scanPrefix);
+                int network = ip & mask;
+                int count = (1 << (32 - scanPrefix)) - 2;
+                for (int i = 1; i <= count && out.size() < 254; i++) {
+                    int cur = network + i;
+                    out.add(((cur >>> 24) & 255) + "." + ((cur >>> 16) & 255)
+                            + "." + ((cur >>> 8) & 255) + "." + (cur & 255));
+                }
+                break;
+            }
+        } catch (Exception ignored) { }
+        return out;
     }
 
     static String toJson(List<Server> servers) {
