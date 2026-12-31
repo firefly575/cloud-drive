@@ -35,11 +35,11 @@ Firefly 是一个自托管的私有网盘，包含 Go 服务端、Vue 3 Web 前�
 - **多用户与邮箱**：注册、登录、修改密码、通过邮箱验证码找回密码和绑定/换绑邮箱。
 - **本地磁盘扫描导入**：把服务器本地目录导入到网盘账号，并支持目录/文件对账（reconcile）和隐藏/解除隐藏。**重复导入修复**：通过 `files.is_ref` 引用标记与内容指纹去重，重复扫描同一目录时会跳过已导入的文件（返回 `imported_files` / `imported_dirs` / `skipped` 统计，提示「跳过 N 个内容重复的文件」），不会在网盘里再次生成重复条目，也不会删除或移动磁盘上的原文件。
 - **服务器管理器**：本地管理面板（默认 `127.0.0.1:8090`），启停/重启服务端、查看运行状态、磁盘/内存指标和日志、修改公网地址等配置、检测 Tailscale 状态。
-- **连接服务器（不强制依赖 Tailscale）**：
-  - 服务端内置 UDP 局域网发现（默认端口 8097），同一 Wi-Fi 下的客户端可一键搜索并连接。
-  - 支持手动填写外网 IP / 域名 / 内网 IP（自动补全 `http://` 与 `:8080`），不再局限于固定预设。
-  - Tailscale 仅作为可选的远程访问方式保留；上次保存的地址、`launcher.json` 预设仍按优先级生效。
-  - 桌面与 Android 客户端在地址不可达时显示内置「连接服务器」页面，可搜索或手填地址，并可同时填写要保存在本机的公网地址；也可在网盘「设置 → 更换连接方式」中随时切换。
+- **连接服务器（三种方式）**：
+  - 服务端内置 UDP 局域网发现（默认端口 8097），同一 Wi-Fi 下的客户端可搜索并选择服务器。
+  - 客户端连接页与设置页的「更换连接方式」按 **Tailscale / 内网搜索 / 公网或自定义** 三块排列；Tailscale 与公网地址填一次后保存在本机，公网地址提醒带 `:8080` 端口，离线时仍可打开设置页修改。
+  - 支持手动填写外网 IP / 域名 / 内网 IP（自动补全 `http://` 与 `:8080`），桌面客户端与 Android 客户端均在地址不可达时显示内置连接页。
+  - 网盘「设置 → 更换连接方式」使用同样的三块结构；Tailscale 地址与公网地址会本地记忆。
 - **多端访问**：
   - Web 前端（桌面浏览器 / 手机浏览器）
   - Windows 桌面客户端（原生 WebView2 窗口，非浏览器套壳）
@@ -59,8 +59,8 @@ Firefly 是一个自托管的私有网盘，包含 Go 服务端、Vue 3 Web 前�
 4. **其他设置（可选）**：在控制台填写「公网地址」并保存，或启用/修改 WebDAV 配置并保存，保存后自动重启服务端生效。
 5. **连接客户端**：
    - 浏览器访问 `http://<服务器IP>:8080`；
-   - Windows 运行 `firefly-launcher-windows-x64.exe`，首次打开按提示搜索局域网服务器或填写地址，并可顺便填写公网地址保存到本机；
-   - Android 安装 `firefly-launcher-android.apk`，首屏搜索局域网服务器或填写地址，同样可在「公网地址（可选，保存在本机）」中填一次即可。
+   - Windows 运行 `firefly-launcher-windows-x64.exe`，首次打开在连接页选择 Tailscale / 内网搜索 / 公网或自定义地址，填入一次后本地记忆；
+   - Android 安装 `firefly-launcher-android.apk`，首屏同样按 Tailscale / 内网搜索 / 公网或自定义三块填写，地址会保存在本机。
 6. **登录**：默认账号 `1 / 1`，登录后请立即在「设置」中修改密码。
 7. **从源码定制（可选）**：安装器下载的源码位于 `%LOCALAPPDATA%\FireflyServer\source\`（或自行 `git clone`），按「[配置服务端](#配置服务端)」与「[构建与运行](#构建与运行)」修改并重新构建即可。
 
@@ -124,8 +124,6 @@ cloud-drive/
 | `<SMTP_USERNAME>` | 同上 | 发件邮箱账号 |
 | `<SMTP_PASSWORD_OR_AUTH_CODE>` | 同上 | 邮箱密码或 SMTP 授权码（不是登录密码，按邮箱服务商说明获取） |
 | `<SMTP_FROM>` | 同上 | 发件人邮箱地址，通常与 `<SMTP_USERNAME>` 相同 |
-| `<TAILSCALE_IP>` | `web/src/views/Settings.vue`、`launcher/android/app/src/main/java/cn/firefly/launcher/MainActivity.java` | 服务端的 Tailscale IP（不带 `http://`） |
-| `<LAN_IP>` | 同上 | 服务端在局域网内的 IP（不带 `http://`） |
 | `<SERVER_IP>` | `launcher.example.json`（复制为 `launcher.json` 后） | 桌面客户端要连接的服务端 IP 或域名 |
 | `C:\path\to\firefly` | `deploy/start.bat` 的备用路径 | 脚本不在 `deploy/` 目录时项目根目录的实际路径 |
 | `<FIREFLY_DATA_DIR>`、`<FIREFLY_STORAGE_ROOT>`、`<FFMPEG_PATH>` | `scripts/e2e.py` 环境变量默认值 | 测试实例的 `data_dir`、`storage_root` 和 FFmpeg 实际路径；通过环境变量传入，不要直接依赖占位符默认值 |
@@ -396,24 +394,15 @@ cd ..\..
 
 Android 客户端源码在 `launcher/android/`，包名 `cn.firefly.launcher`，界面名称为 `firefly网盘`。
 
-### 1. 修改服务端地址
+### 1. 连接服务器方式
 
-客户端首屏与设置页都支持「搜索局域网服务器」（UDP 8097 广播）和「自定义地址（外网 IP / 域名 / 内网 IP）」，**不安装 Tailscale 也能连接**。下面的两个常量只是可选的快捷预设：
+客户端首屏与设置页均按 **Tailscale / 内网搜索 / 公网或自定义** 三块排列，无需修改源码中的地址：
 
-```java
-private static final String URL_TAILSCALE = "http://<TAILSCALE_IP>:8080";
-private static final String URL_LAN = "http://<LAN_IP>:8080";
-```
+- **Tailscale**：填写电脑的 Tailscale 地址（自动补全 `http://` 和 `:8080`），填入后保存在本机 `SharedPreferences`（`firefly` / `tailscale_url`）。
+- **内网搜索**：通过 UDP 8097 广播搜索同一 Wi-Fi 下的服务器，点击列表中的地址选择后连接。
+- **公网 / 自定义**：填写公网 IP 或域名（提示后面带端口 `:8080`），填入后保存在本机 `public_url`，分享链接会优先使用该地址。
 
-如需保留快捷预设，把 `<TAILSCALE_IP>` 和 `<LAN_IP>` 替换成你的真实 IP（例如 Tailscale 分配的 `100.x.y.z` 和局域网地址 `192.168.x.x`）；不替换也可以直接使用搜索或手填地址。Web 端的连接预设位于 `web/src/views/Settings.vue` 的 `DEFAULT_SERVER_OPTIONS`，同样需要替换并重新执行 `npm run build` 才能显示你的快捷预设。
-
-局域网发现需要 `ACCESS_WIFI_STATE` 与 `CHANGE_WIFI_MULTICAST_STATE` 权限（已写入 `AndroidManifest.xml`），搜索时请保持 Wi-Fi 开启且与服务端处于同一网段。当前版本 `versionName 2.2.0` / `versionCode 4`。
-
-公网地址与离线设置：
-
-- 首屏（未连接服务器时显示的内置设置页）在「连接并进入网盘」按钮下方新增「**公网地址（可选，保存在本机）**」输入框与「保存公网地址」按钮：填写一次即保存在本机 `SharedPreferences`（`firefly` / `public_url`），之后不需要重复填写，留空保存即清除。
-- 网页端「设置 → 公网地址」通过 `window.FireflyNative.getPublicUrl()/setPublicUrl()` 读写同一份本地值；未连接服务器时该内置页面依然可打开并修改公网地址。
-- 格式校验与网页端一致：可省略 `http://`，未写端口时 `http://` 默认补 `:8080`，`https://` 默认 443；保存后显示规范化后的地址。
+网页端「设置 → 公网地址」与「更换连接方式」使用同样的本地记忆逻辑；未连接服务器时设置页依然可打开并修改。局域网发现需要 `ACCESS_WIFI_STATE` 与 `CHANGE_WIFI_MULTICAST_STATE` 权限（已写入 `AndroidManifest.xml`），搜索时请保持 Wi-Fi 开启且与服务端处于同一网段。当前版本 `versionName 2.3.0` / `versionCode 5`。
 
 ### 2. 构建 Release APK
 
@@ -451,7 +440,7 @@ $BT = "<ANDROID_SDK>\build-tools\<BUILD_TOOLS_VERSION>"
 
 > 更新已安装的客户端必须使用同一签名密钥，否则 Android 会拒绝覆盖安装。正式签名建议通过环境变量或本地未入库的 `keystore.properties` 注入，不要把真实密码写进 `build.gradle`。
 >
-> **签名变更提示**：Releases 中的 v2.2.0 APK 使用与旧版 v2.0.0（一次性密钥）不同的签名密钥。如果手机上已安装过旧版，请先卸载旧版再安装 v2.2.0（卸载不会影响网盘内的数据）。
+> **签名变更提示**：v2.3.0 与 v2.2.0 使用同一签名密钥，可直接覆盖安装；如果手机上安装的是旧版 v2.0.0（一次性密钥），请先卸载旧版再安装 v2.3.0（卸载不会影响网盘内的数据）。
 
 Android 客户端使用 HTTP 明文加载 Web UI（方便局域网/Tailscale 直连）；如果服务端暴露在公网，请自行在反向代理上启用 HTTPS，并重新评估网络安全配置。
 
@@ -481,13 +470,13 @@ Releases 提供 Windows 客户端、Android 客户端和**服务端一键安装�
 | 文件 | 平台 | 说明 |
 |---|---|---|
 | `firefly-launcher-windows-x64.exe` | Windows 10/11 x64 | 桌面客户端，需 WebView2 Runtime |
-| `firefly-launcher-android.apk` | Android 7.0+（minSdk 24） | Android 客户端（`versionName 2.2.0` / `versionCode 4`，已签名） |
+| `firefly-launcher-android.apk` | Android 7.0+（minSdk 24） | Android 客户端（`versionName 2.3.0` / `versionCode 5`，已签名） |
 | `firefly-server-setup.exe` | Windows 10/11 x64 | 服务端一键安装器（开箱即用）：内置 `firefly.exe`、`firefly-manager.exe`、图形化控制台 `firefly-console.exe`，释放到 `%LOCALAPPDATA%\FireflyServer\` 并创建桌面「Firefly 服务器控制台」快捷方式；同时尝试下载 `main` 分支源码（失败不影响使用） |
 
 Releases 中的安装包**同样由脱敏后的占位符源码构建**，不包含任何真实 IP、本地路径、邮箱、SMTP 凭据或签名密钥：
 
-- **Windows 版**：把 `launcher.example.json` 复制为 `launcher.json` 放在 exe 同目录，把 `url` 改成你的服务端地址即可连接；不修改则默认访问 `http://127.0.0.1:8080`。首次启动如果地址不可达，会在内置连接页提示搜索局域网服务器或手填地址，并可同时填写公网地址保存到本机；托盘菜单「设置（服务器地址 / 公网地址）」在不连接服务器时也可打开。
-- **Android 版**：APK 里的两个快捷预设仍是 `http://<TAILSCALE_IP>:8080` 与 `http://<LAN_IP>:8080`，但首屏支持「搜索局域网服务器」与「自定义地址」，可直接连接同一 Wi-Fi 下的服务端（UDP 8097）或填写外网 IP / 域名；首屏下方还可以填写「公网地址（可选，保存在本机）」填一次即可。如需快捷预设，请按「[Android 客户端](#android-客户端)」修改源码中的地址后重新构建，并使用你自己的密钥签名。发布包中的 APK 使用新的测试签名密钥（与 v2.0.0 不同），覆盖安装旧版前请先卸载旧版。
+- **Windows 版**：把 `launcher.example.json` 复制为 `launcher.json` 放在 exe 同目录，把 `url` 改成你的服务端地址即可连接；不修改则默认访问 `http://127.0.0.1:8080`。首次启动如果地址不可达，会在内置连接页按 Tailscale / 内网搜索 / 公网或自定义三块填写，Tailscale 与公网地址填入一次后保存在本机；托盘菜单设置页在不连接服务器时也可打开修改。
+- **Android 版**：首屏与设置页按 Tailscale / 内网搜索 / 公网或自定义三块排列，直接搜索局域网（UDP 8097）或填写地址即可连接；Tailscale 地址和公网地址填一次后保存在本机，无需修改源码或重新构建。
 - **服务端安装器**：`firefly-server-setup.exe` 内嵌由脱敏源码构建的预编译 `firefly.exe` / `firefly-manager.exe` / `firefly-console.exe`，安装后即为开箱即用：默认 `config.json` 自动生成，普通文件 / 加密文件 / 回收站分别存放在 `C:\Users\<用户名>\FireflyServer\files` / `encrypted` / `trash`（数据目录 `...\data`），可在控制台分别修改三个储存路径。安装器同时下载的源代码来自本仓库 `main` 分支，仅用于参考或自行构建；不下载源码也不影响服务端正常运行。
 
 ---

@@ -7,8 +7,10 @@ import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -66,29 +68,31 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final String PREF_KEY_URL = "server_url";
     private static final String PREF_KEY_PUBLIC = "public_url";
+    private static final String PREF_KEY_TS = "tailscale_url";
+    private static final String PREF_KEY_LAN = "lan_url";
+    private static final String PREF_KEY_MODE = "connect_mode";
 
-    // Shortcut presets for this deployment (Tailscale / LAN). They are optional: the user can
-    // type any public IP / domain / LAN address, or use "搜索局域网服务器" (UDP broadcast
-    // discovery) on the same Wi-Fi without Tailscale at all.
-    private static final String URL_TAILSCALE = "http://<TAILSCALE_IP>:8080";
-    private static final String URL_LAN = "http://<LAN_IP>:8080";
+    private static final int COLOR_BG = 0xFF142A30;
+    private static final int COLOR_PANEL = 0xFF1B333C;
+    private static final int COLOR_FIELD = 0xFF23424D;
+    private static final int COLOR_ACCENT = 0xFF3FC5FF;
+    private static final int COLOR_ACCENT_INK = 0xFF062431;
+    private static final int COLOR_TEXT = 0xFFDCEFF7;
+    private static final int COLOR_MUTED = 0xFF8FACB6;
 
     private WebView webView;
     private View overlay;
-    private RadioGroup urlGroup;
-    private RadioButton optTailscale;
-    private RadioButton optLan;
-    private RadioButton optCustom;
-    private EditText customInput;
+    private EditText tailscaleInput;
+    private EditText publicInput;
     private Button searchButton;
-    private final Map<Integer, String> optionUrls = new HashMap<>();
-    private final List<RadioButton> discoveredButtons = new ArrayList<>();
-    private boolean suppressCustomCheck = false;
+    private LinearLayout lanList;
+    private Button lanConnectBtn;
+    private final List<TextView> lanItemViews = new ArrayList<>();
+    private final List<String> lanItemUrls = new ArrayList<>();
+    private final List<Button> connectButtons = new ArrayList<>();
+    private String selectedLanUrl = "";
     private volatile boolean discovering = false;
     private TextView statusText;
-    private Button connectBtn;
-    private EditText publicInput;
-    private Button savePublicBtn;
     private volatile boolean probing = false;
     private ValueCallback<Uri[]> filePathCallback;
     private DownloadManager downloadManager;
@@ -104,10 +108,10 @@ public class MainActivity extends Activity {
         configureSystemBars();
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0C0A08);
+        root.setBackgroundColor(COLOR_BG);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(0xFF0C0A08);
+        webView.setBackgroundColor(COLOR_BG);
         webView.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         configureWebView();
@@ -137,8 +141,8 @@ public class MainActivity extends Activity {
     private void configureSystemBars() {
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        w.setStatusBarColor(0xFF0C0A08);
-        w.setNavigationBarColor(0xFF0C0A08);
+        w.setStatusBarColor(COLOR_BG);
+        w.setNavigationBarColor(COLOR_BG);
         if (Build.VERSION.SDK_INT >= 29) {
             w.setStatusBarContrastEnforced(false);
             w.setNavigationBarContrastEnforced(false);
@@ -150,7 +154,7 @@ public class MainActivity extends Activity {
         ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(100);
         pb.setProgress(0);
-        pb.setProgressTintList(ColorStateList.valueOf(0xFFFFB020));
+        pb.setProgressTintList(ColorStateList.valueOf(COLOR_ACCENT));
         pb.setProgressBackgroundTintList(ColorStateList.valueOf(0x00000000));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP);
@@ -278,19 +282,34 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String serverOptions() {
             try {
+                SharedPreferences sp = prefs();
                 org.json.JSONObject root = new org.json.JSONObject();
-                root.put("current", getSharedPreferences("firefly", MODE_PRIVATE).getString(PREF_KEY_URL, ""));
+                root.put("current", sp.getString(PREF_KEY_URL, ""));
                 org.json.JSONArray arr = new org.json.JSONArray();
-                org.json.JSONObject o1 = new org.json.JSONObject();
-                o1.put("label", "选项 1 · Tailscale 地址（可选）");
-                o1.put("url", URL_TAILSCALE);
-                o1.put("desc", "已安装并登录 Tailscale 时使用（可选）");
-                arr.put(o1);
-                org.json.JSONObject o2 = new org.json.JSONObject();
-                o2.put("label", "选项 2 · 局域网地址（同一 Wi-Fi）");
-                o2.put("url", URL_LAN);
-                o2.put("desc", "设备与服务器连接同一 Wi-Fi / 路由器时使用");
-                arr.put(o2);
+                String ts = sp.getString(PREF_KEY_TS, "");
+                if (!TextUtils.isEmpty(ts)) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("label", "Tailscale 地址");
+                    o.put("url", ts);
+                    o.put("desc", "保存在本机的 Tailscale 地址");
+                    arr.put(o);
+                }
+                String pub = sp.getString(PREF_KEY_PUBLIC, "");
+                if (!TextUtils.isEmpty(pub)) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("label", "公网地址");
+                    o.put("url", normalizeServerUrl(pub));
+                    o.put("desc", "保存在本机的公网地址 / 域名");
+                    arr.put(o);
+                }
+                String lan = sp.getString(PREF_KEY_LAN, "");
+                if (!TextUtils.isEmpty(lan)) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("label", "局域网地址");
+                    o.put("url", lan);
+                    o.put("desc", "上次使用的局域网服务器");
+                    arr.put(o);
+                }
                 root.put("options", arr);
                 return root.toString();
             } catch (Exception e) {
@@ -377,9 +396,92 @@ public class MainActivity extends Activity {
         return safeName(slash >= 0 ? path.substring(slash + 1) : "firefly-download");
     }
 
+    private GradientDrawable roundedBg(int color, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    private GradientDrawable inputBg() {
+        GradientDrawable d = roundedBg(COLOR_FIELD, 8);
+        d.setStroke(dp(1), 0xFF315663);
+        return d;
+    }
+
+    private TextView makeHint(String text, int topDp) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextColor(COLOR_MUTED);
+        v.setTextSize(12.5f);
+        v.setPadding(0, dp(topDp), 0, 0);
+        return v;
+    }
+
+    private LinearLayout makeSection(LinearLayout parent, String titleText) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundedBg(COLOR_PANEL, 12));
+        card.setPadding(dp(16), dp(14), dp(16), dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        card.setLayoutParams(lp);
+
+        TextView title = new TextView(this);
+        title.setText(titleText);
+        title.setTextColor(COLOR_TEXT);
+        title.setTextSize(16);
+        title.setTypeface(null, Typeface.BOLD);
+        card.addView(title);
+        parent.addView(card);
+        return card;
+    }
+
+    private EditText makeInput(String hint, int topMarginDp) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(0xFF7F9CA7);
+        e.setTextColor(COLOR_TEXT);
+        e.setTextSize(14);
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        e.setBackground(inputBg());
+        e.setPadding(dp(12), dp(12), dp(12), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(topMarginDp);
+        e.setLayoutParams(lp);
+        return e;
+    }
+
+    private Button makeButton(String text, boolean primary, int topMarginDp) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTypeface(null, Typeface.BOLD);
+        if (primary) {
+            b.setBackground(roundedBg(COLOR_ACCENT, 8));
+            b.setTextColor(COLOR_ACCENT_INK);
+        } else {
+            b.setBackground(roundedBg(COLOR_FIELD, 8));
+            b.setTextColor(0xFFBFEAFF);
+        }
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        b.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(topMarginDp);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
     private View buildOverlay() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xFF0C0A08);
+        scroll.setBackgroundColor(COLOR_BG);
         scroll.setFillViewport(true);
         scroll.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -387,223 +489,260 @@ public class MainActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(0xFF0C0A08);
-        box.setPadding(dp(24), dp(28), dp(24), dp(24));
+        box.setBackgroundColor(COLOR_BG);
+        box.setPadding(dp(20), dp(28), dp(20), dp(24));
 
         TextView title = new TextView(this);
-        title.setText("firefly网盘");
-        title.setTextColor(0xFFFFB020);
-        title.setTextSize(22);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setText("firefly 网盘");
+        title.setTextColor(COLOR_ACCENT);
+        title.setTextSize(24);
+        title.setTypeface(null, Typeface.BOLD);
         box.addView(title);
 
-        TextView hint = new TextView(this);
-        hint.setText("请选择或填写服务端地址：\n· 同一 Wi-Fi 下可点击「搜索局域网服务器」自动发现（不需要 Tailscale）\n· 也可以直接填写外网 IP / 域名或局域网地址\n· 已安装 Tailscale 时可使用下方的 Tailscale 地址（可选）");
-        hint.setTextColor(0xFFA2967F);
-        hint.setTextSize(13);
-        hint.setLineSpacing(dp(2), 1f);
-        hint.setPadding(0, dp(10), 0, dp(14));
-        box.addView(hint);
-
-        urlGroup = new RadioGroup(this);
-        urlGroup.setOrientation(RadioGroup.VERTICAL);
-        optTailscale = buildOption("选项 1 · Tailscale 地址（可选）\n" + URL_TAILSCALE);
-        optTailscale.setId(View.generateViewId());
-        optLan = buildOption("选项 2 · 局域网地址（同一 Wi-Fi）\n" + URL_LAN);
-        optLan.setId(View.generateViewId());
-        optionUrls.put(optTailscale.getId(), URL_TAILSCALE);
-        optionUrls.put(optLan.getId(), URL_LAN);
-        urlGroup.addView(optTailscale);
-        urlGroup.addView(optLan);
-
-        optCustom = buildOption("自定义地址（外网 IP / 域名 / 内网 IP）");
-        optCustom.setId(View.generateViewId());
-        urlGroup.addView(optCustom);
-
-        customInput = new EditText(this);
-        customInput.setHint("例如 203.0.113.5:8080 或 nas.example.com:8080");
-        customInput.setHintTextColor(0xFF6D6352);
-        customInput.setTextColor(0xFFF4EBDB);
-        customInput.setTextSize(14);
-        customInput.setSingleLine(true);
-        customInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        customInput.setBackgroundColor(0xFF1F1A13);
-        customInput.setPadding(dp(12), dp(12), dp(12), dp(12));
-        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        inputLp.leftMargin = dp(14);
-        inputLp.rightMargin = dp(14);
-        inputLp.bottomMargin = dp(12);
-        customInput.setLayoutParams(inputLp);
-        customInput.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (suppressCustomCheck || TextUtils.isEmpty(s)) return;
-                if (urlGroup.getCheckedRadioButtonId() != optCustom.getId()) {
-                    urlGroup.check(optCustom.getId());
-                }
-            }
-        });
-        urlGroup.addView(customInput);
-        box.addView(urlGroup);
-
-        searchButton = new Button(this);
-        searchButton.setText("搜索局域网服务器");
-        searchButton.setAllCaps(false);
-        searchButton.setBackgroundColor(0xFF2B2114);
-        searchButton.setTextColor(0xFFFFD58C);
-        searchButton.setOnClickListener(v -> startDiscovery());
-        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        searchLp.bottomMargin = dp(4);
-        searchButton.setLayoutParams(searchLp);
-        box.addView(searchButton);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("选择一种方式连接你的服务器");
+        subtitle.setTextColor(COLOR_MUTED);
+        subtitle.setTextSize(13.5f);
+        subtitle.setPadding(0, dp(6), 0, dp(14));
+        box.addView(subtitle);
 
         statusText = new TextView(this);
-        statusText.setTextColor(0xFFFF8A80);
-        statusText.setTextSize(13);
+        statusText.setTextColor(COLOR_ACCENT);
+        statusText.setTextSize(13f);
         statusText.setLineSpacing(dp(3), 1f);
-        statusText.setPadding(0, dp(10), 0, dp(10));
+        statusText.setPadding(0, 0, 0, dp(10));
+        statusText.setVisibility(View.GONE);
         box.addView(statusText);
 
-        connectBtn = new Button(this);
-        connectBtn.setText("连接并进入网盘");
-        connectBtn.setAllCaps(false);
-        connectBtn.setBackgroundColor(0xFFFFB020);
-        connectBtn.setTextColor(0xFF231604);
-        connectBtn.setOnClickListener(v -> {
-            String url = selectedUrl();
-            if (TextUtils.isEmpty(url)) {
-                setStatus("请先选择一个地址，或填写正确的自定义地址（例如 203.0.113.5:8080）", true);
-                return;
-            }
-            getSharedPreferences("firefly", MODE_PRIVATE).edit().putString(PREF_KEY_URL, url).apply();
-            probeAndLoad(url);
-        });
-        box.addView(connectBtn);
+        // 1. Tailscale
+        LinearLayout tsBox = makeSection(box, "Tailscale");
+        tsBox.addView(makeHint("填写电脑的 Tailscale 地址，填入后会记住", 6));
+        tailscaleInput = makeInput("例如 100.x.x.x:8080", 10);
+        tsBox.addView(tailscaleInput);
+        tailscaleInput.setOnFocusChangeListener((v, hasFocus) -> { if (!hasFocus) saveTailscaleValue(); });
+        Button tsBtn = makeButton("连接", true, 12);
+        tsBox.addView(tsBtn);
+        connectButtons.add(tsBtn);
+        tsBtn.setOnClickListener(v -> connectViaTailscale());
 
-        // 公网地址：保存在本机（SharedPreferences），离线时也可在此设置；网页设置页与分享链接会复用它。
-        TextView pubTitle = new TextView(this);
-        pubTitle.setText("公网地址（可选，保存在本机）");
-        pubTitle.setTextColor(0xFFFFB020);
-        pubTitle.setTextSize(16);
-        pubTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        pubTitle.setPadding(0, dp(22), 0, 0);
-        box.addView(pubTitle);
-
-        TextView pubHint = new TextView(this);
-        pubHint.setText("填写一次后保存在本机，不需要重复填写；分享链接和网页设置页会自动使用它。没有连接服务器时也可以在这里修改。");
-        pubHint.setTextColor(0xFFA2967F);
-        pubHint.setTextSize(13);
-        pubHint.setLineSpacing(dp(2), 1f);
-        pubHint.setPadding(0, dp(8), 0, dp(10));
-        box.addView(pubHint);
-
-        publicInput = new EditText(this);
-        publicInput.setHint("例如 https://nas.example.com 或 http://203.0.113.5:8080");
-        publicInput.setHintTextColor(0xFF6D6352);
-        publicInput.setTextColor(0xFFF4EBDB);
-        publicInput.setTextSize(14);
-        publicInput.setSingleLine(true);
-        publicInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        publicInput.setBackgroundColor(0xFF1F1A13);
-        publicInput.setPadding(dp(12), dp(12), dp(12), dp(12));
-        LinearLayout.LayoutParams pubLp = new LinearLayout.LayoutParams(
+        // 2. LAN search
+        LinearLayout lanBox = makeSection(box, "内网搜索");
+        lanBox.addView(makeHint("搜索同一 Wi-Fi 下的服务器，点击下面的地址可选择", 6));
+        searchButton = makeButton("搜索局域网服务器", false, 10);
+        lanBox.addView(searchButton);
+        searchButton.setOnClickListener(v -> startDiscovery());
+        lanList = new LinearLayout(this);
+        lanList.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        pubLp.bottomMargin = dp(8);
-        publicInput.setLayoutParams(pubLp);
-        box.addView(publicInput);
+        listLp.topMargin = dp(10);
+        lanBox.addView(lanList, listLp);
+        lanConnectBtn = makeButton("连接所选服务器", true, 4);
+        lanBox.addView(lanConnectBtn);
+        connectButtons.add(lanConnectBtn);
+        lanConnectBtn.setOnClickListener(v -> connectViaLan());
 
-        savePublicBtn = new Button(this);
-        savePublicBtn.setText("保存公网地址");
-        savePublicBtn.setAllCaps(false);
-        savePublicBtn.setBackgroundColor(0xFF2B2114);
-        savePublicBtn.setTextColor(0xFFFFD58C);
-        savePublicBtn.setOnClickListener(v -> {
-            String raw = publicInput.getText().toString().trim();
-            String norm = normalizePublicUrl(raw);
-            if (!raw.isEmpty() && norm.isEmpty()) {
-                Toast.makeText(MainActivity.this, "公网地址格式不正确，例如 https://nas.example.com 或 http://203.0.113.5:8080", Toast.LENGTH_LONG).show();
-                return;
-            }
-            getSharedPreferences("firefly", MODE_PRIVATE).edit().putString(PREF_KEY_PUBLIC, norm).apply();
-            publicInput.setText(norm);
-            Toast.makeText(MainActivity.this, norm.isEmpty() ? "已清除公网地址" : "公网地址已保存：" + norm, Toast.LENGTH_SHORT).show();
-        });
-        box.addView(savePublicBtn);
+        // 3. Public / custom
+        LinearLayout pubBox = makeSection(box, "公网 / 自定义");
+        pubBox.addView(makeHint("填写公网 IP 或域名，地址后面要带端口 8080", 6));
+        publicInput = makeInput("例如 203.0.113.5:8080 或 nas.example.com:8080", 10);
+        pubBox.addView(publicInput);
+        publicInput.setOnFocusChangeListener((v, hasFocus) -> { if (!hasFocus) savePublicValue(); });
+        Button pubBtn = makeButton("连接", true, 12);
+        pubBox.addView(pubBtn);
+        connectButtons.add(pubBtn);
+        pubBtn.setOnClickListener(v -> connectViaPublic());
 
-        Button clear = new Button(this);
-        clear.setText("清理应用内缓存并退出");
-        clear.setAllCaps(false);
-        clear.setBackgroundColor(0xFF241D14);
-        clear.setTextColor(0xFFFFD58C);
+        Button clear = makeButton("清理应用内缓存并退出", false, 4);
         clear.setOnClickListener(v -> {
             clearAppCache();
             finish();
         });
-        box.addView(clear, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        box.addView(clear);
 
         scroll.addView(box);
         return scroll;
     }
 
-    private RadioButton buildOption(String label) {
-        RadioButton rb = new RadioButton(this);
-        rb.setText(label);
-        rb.setTextSize(15);
-        rb.setTextColor(0xFFF4EBDB);
-        rb.setButtonTintList(ColorStateList.valueOf(0xFFFFB020));
-        rb.setBackgroundColor(0xFF1F1A13);
-        rb.setPadding(dp(12), dp(12), dp(12), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(10);
-        rb.setLayoutParams(lp);
-        return rb;
+    private SharedPreferences prefs() {
+        return getSharedPreferences("firefly", MODE_PRIVATE);
     }
 
-    private String selectedUrl() {
-        int id = urlGroup.getCheckedRadioButtonId();
-        if (id == optCustom.getId()) {
-            return normalizeServerUrl(customInput.getText().toString());
+    private void saveTailscaleValue() {
+        if (tailscaleInput == null) return;
+        String raw = tailscaleInput.getText().toString().trim();
+        if (raw.isEmpty()) return;
+        String norm = normalizeServerUrl(raw);
+        if (TextUtils.isEmpty(norm)) return;
+        prefs().edit().putString(PREF_KEY_TS, norm).apply();
+    }
+
+    private void savePublicValue() {
+        if (publicInput == null) return;
+        String raw = publicInput.getText().toString().trim();
+        if (raw.isEmpty()) return;
+        String norm = normalizePublicUrl(raw);
+        if (TextUtils.isEmpty(norm)) return;
+        prefs().edit().putString(PREF_KEY_PUBLIC, norm).apply();
+    }
+
+    private void connectViaTailscale() {
+        String raw = tailscaleInput.getText().toString().trim();
+        String url = normalizeServerUrl(raw);
+        if (TextUtils.isEmpty(url)) {
+            setStatus("请填写正确的 Tailscale 地址，例如 100.x.x.x:8080", true);
+            return;
         }
-        String url = optionUrls.get(id);
-        return url == null ? "" : url;
+        tailscaleInput.setText(url);
+        prefs().edit()
+                .putString(PREF_KEY_TS, url)
+                .putString(PREF_KEY_URL, url)
+                .putString(PREF_KEY_MODE, "tailscale")
+                .apply();
+        probeAndLoad(url);
+    }
+
+    private void connectViaPublic() {
+        String raw = publicInput.getText().toString().trim();
+        String url = normalizeServerUrl(raw);
+        if (TextUtils.isEmpty(url)) {
+            setStatus("请填写正确的公网地址或域名，例如 203.0.113.5:8080 或 nas.example.com:8080", true);
+            return;
+        }
+        String pub = normalizePublicUrl(raw);
+        SharedPreferences.Editor ed = prefs().edit()
+                .putString(PREF_KEY_URL, url)
+                .putString(PREF_KEY_MODE, "public");
+        if (!TextUtils.isEmpty(pub)) ed.putString(PREF_KEY_PUBLIC, pub);
+        ed.apply();
+        publicInput.setText(TextUtils.isEmpty(pub) ? url : pub);
+        probeAndLoad(url);
+    }
+
+    private void connectViaLan() {
+        if (TextUtils.isEmpty(selectedLanUrl)) {
+            setStatus("请先搜索并选择一个局域网服务器", true);
+            return;
+        }
+        String url = normalizeServerUrl(selectedLanUrl);
+        if (TextUtils.isEmpty(url)) {
+            setStatus("所选服务器地址无效，请重新搜索", true);
+            return;
+        }
+        prefs().edit()
+                .putString(PREF_KEY_LAN, url)
+                .putString(PREF_KEY_URL, url)
+                .putString(PREF_KEY_MODE, "lan")
+                .apply();
+        probeAndLoad(url);
+    }
+
+    private void renderLanItems(List<Discovery.Server> servers) {
+        if (lanList == null) return;
+        lanList.removeAllViews();
+        lanItemViews.clear();
+        lanItemUrls.clear();
+        if (servers != null) {
+            for (Discovery.Server s : servers) {
+                addLanRow("局域网发现 · " + s.name, s.url);
+            }
+        }
+        if (lanItemUrls.isEmpty()) {
+            String last = prefs().getString(PREF_KEY_LAN, "");
+            if (!TextUtils.isEmpty(last)) {
+                addLanRow("上次使用的服务器", last);
+            } else {
+                TextView empty = new TextView(this);
+                empty.setText("还没有搜索");
+                empty.setTextColor(COLOR_MUTED);
+                empty.setTextSize(12.5f);
+                empty.setPadding(0, dp(2), 0, dp(2));
+                lanList.addView(empty);
+            }
+        }
+        boolean found = false;
+        for (String u : lanItemUrls) {
+            if (u.equals(selectedLanUrl)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) selectedLanUrl = lanItemUrls.isEmpty() ? "" : lanItemUrls.get(0);
+        updateLanSelection();
+    }
+
+    private void addLanRow(String name, String url) {
+        TextView row = new TextView(this);
+        row.setText(name + "\n" + url);
+        row.setTextColor(COLOR_TEXT);
+        row.setTextSize(13.5f);
+        row.setLineSpacing(dp(2), 1f);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(roundedBg(COLOR_FIELD, 8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        row.setLayoutParams(lp);
+        row.setTag(url);
+        row.setOnClickListener(v -> {
+            selectedLanUrl = url;
+            updateLanSelection();
+        });
+        lanList.addView(row);
+        lanItemViews.add(row);
+        lanItemUrls.add(url);
+    }
+
+    private void updateLanSelection() {
+        for (int i = 0; i < lanItemViews.size(); i++) {
+            boolean sel = lanItemUrls.get(i).equals(selectedLanUrl);
+            TextView row = lanItemViews.get(i);
+            GradientDrawable bg = roundedBg(sel ? 0xFF27505E : COLOR_FIELD, 8);
+            if (sel) bg.setStroke(dp(1), COLOR_ACCENT);
+            row.setBackground(bg);
+            row.setTextColor(sel ? 0xFFBFEAFF : COLOR_TEXT);
+        }
+        updateActionButtons();
+    }
+
+    private void updateActionButtons() {
+        boolean busy = probing;
+        for (Button b : connectButtons) b.setEnabled(!busy);
+        if (lanConnectBtn != null) lanConnectBtn.setEnabled(!busy && !TextUtils.isEmpty(selectedLanUrl));
+        if (searchButton != null) searchButton.setEnabled(!busy && !discovering);
+        for (Button b : connectButtons) b.setAlpha(b.isEnabled() ? 1f : 0.45f);
+        if (lanConnectBtn != null) lanConnectBtn.setAlpha(lanConnectBtn.isEnabled() ? 1f : 0.45f);
+        if (searchButton != null) searchButton.setAlpha(searchButton.isEnabled() ? 1f : 0.45f);
     }
 
     private void showOverlay(String message) {
-        String saved = getSharedPreferences("firefly", MODE_PRIVATE).getString(PREF_KEY_URL, "");
-        suppressCustomCheck = true;
-        try {
-            if (URL_TAILSCALE.equals(saved)) {
-                customInput.setText("");
-                urlGroup.check(optTailscale.getId());
-            } else if (URL_LAN.equals(saved)) {
-                customInput.setText("");
-                urlGroup.check(optLan.getId());
-            } else if (!TextUtils.isEmpty(saved)) {
-                customInput.setText(saved);
-                urlGroup.check(optCustom.getId());
-            } else {
-                customInput.setText("");
-                urlGroup.check(optTailscale.getId());
-            }
-        } finally {
-            suppressCustomCheck = false;
+        SharedPreferences sp = prefs();
+        String saved = sp.getString(PREF_KEY_URL, "");
+        String mode = sp.getString(PREF_KEY_MODE, "");
+        String ts = sp.getString(PREF_KEY_TS, "");
+        String pub = sp.getString(PREF_KEY_PUBLIC, "");
+        String lan = sp.getString(PREF_KEY_LAN, "");
+        if (TextUtils.isEmpty(ts) && !TextUtils.isEmpty(saved)
+                && ("tailscale".equals(mode) || (TextUtils.isEmpty(mode) && isTailscaleHost(saved)))) {
+            ts = saved;
         }
-        if (publicInput != null) {
-            String pub = getSharedPreferences("firefly", MODE_PRIVATE).getString(PREF_KEY_PUBLIC, "");
-            if (!TextUtils.equals(pub, publicInput.getText().toString())) publicInput.setText(pub);
+        if (TextUtils.isEmpty(pub) && !TextUtils.isEmpty(saved)
+                && ("public".equals(mode) || (TextUtils.isEmpty(mode) && !isTailscaleHost(saved)
+                && !saved.startsWith("http://192.168.") && !saved.startsWith("http://10.")))) {
+            pub = saved;
+        }
+        if (TextUtils.isEmpty(lan) && !TextUtils.isEmpty(saved) && "lan".equals(mode)) {
+            lan = saved;
+        }
+        if (tailscaleInput != null) tailscaleInput.setText(ts);
+        if (publicInput != null) publicInput.setText(pub);
+        if (lanList != null && lanList.getChildCount() == 0) {
+            selectedLanUrl = lan;
+            renderLanItems(new ArrayList<>());
         }
         setStatus(message, !TextUtils.isEmpty(message));
         overlay.setVisibility(View.VISIBLE);
+        updateActionButtons();
     }
 
     /** Mirrors web/src/publicUrl.js normalizePublicUrl: scheme://host[:port][/path], default http port 8080. */
@@ -636,8 +775,11 @@ public class MainActivity extends Activity {
     }
 
     private void setStatus(String message, boolean error) {
-        statusText.setTextColor(error ? 0xFFFF8A80 : 0xFFFFD58C);
-        statusText.setText(message == null ? "" : message);
+        if (statusText == null) return;
+        boolean empty = TextUtils.isEmpty(message);
+        statusText.setVisibility(empty ? View.GONE : View.VISIBLE);
+        statusText.setTextColor(error ? 0xFFFF9AA2 : 0xFF8CD8FF);
+        statusText.setText(empty ? "" : message);
     }
 
     /** Accepts 203.0.113.5:8080, nas.example.com or a full URL; returns scheme://host[:port]. */
@@ -683,55 +825,50 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static boolean isTailscaleHost(String url) {
+        try {
+            String host = new java.net.URI(url).getHost();
+            if (host == null) return false;
+            String[] parts = host.split("\\.");
+            if (parts.length != 4) return false;
+            int a = Integer.parseInt(parts[0]);
+            int b = Integer.parseInt(parts[1]);
+            return a == 100 && b >= 64 && b <= 127;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private String buildErrorText(String url, String reason) {
         String tip;
-        if (URL_TAILSCALE.equals(url)) {
-            tip = "请确认手机 Tailscale 已开启并登录同一账号；不使用 Tailscale 时，可填写外网 IP / 域名或点击「搜索局域网服务器」；同时确认服务器已启动、防火墙已放行 8080 端口。";
+        if (isTailscaleHost(url)) {
+            tip = "请确认手机 Tailscale 已开启并登录同一账号；不使用 Tailscale 时可填写公网地址或使用「内网搜索」；同时确认服务器已启动、防火墙已放行 8080 端口。";
         } else if (isPrivateHost(url)) {
             tip = "请确认手机与服务器连接在同一 Wi-Fi / 路由器下，且服务器上的 firefly 已启动、电脑防火墙已放行 8080 端口。";
         } else {
-            tip = "请确认服务器已启动、公网地址和端口填写正确，且路由器端口转发 / 防火墙已放行 8080 端口。";
+            tip = "请确认服务器已启动、公网地址和端口填写正确（记得带 8080），且路由器端口转发 / 防火墙已放行 8080 端口。";
         }
         return "无法连接服务器（" + reason + "）\n" + url + "\n" + tip;
     }
 
     /** Broadcasts a discovery probe on the current LAN and lists the discovered servers. */
     private void startDiscovery() {
-        if (discovering) return;
+        if (discovering || probing) return;
         discovering = true;
-        if (searchButton != null) searchButton.setEnabled(false);
+        updateActionButtons();
         setStatus("正在搜索局域网服务器…", false);
         new Thread(() -> {
             final List<Discovery.Server> servers = Discovery.discover(1800);
             runOnUiThread(() -> {
                 discovering = false;
                 if (isFinishing() || isDestroyed()) return;
-                if (searchButton != null) searchButton.setEnabled(true);
+                renderLanItems(servers);
                 if (servers.isEmpty()) {
-                    setStatus("未发现局域网服务器：请确认与服务器连接在同一 Wi-Fi / 路由器，且服务器正在运行、电脑防火墙已放行 UDP 8097。也可以手动填写地址。", true);
-                    return;
+                    setStatus("未发现局域网服务器：请确认手机与电脑在同一 Wi-Fi，且服务器正在运行、防火墙已放行 UDP 8097。", true);
+                } else {
+                    setStatus("发现 " + servers.size() + " 台服务器，点击地址选择后连接。", false);
                 }
-                for (RadioButton rb : discoveredButtons) {
-                    urlGroup.removeView(rb);
-                    optionUrls.remove(rb.getId());
-                }
-                discoveredButtons.clear();
-                int insertAt = urlGroup.indexOfChild(optLan) + 1;
-                for (Discovery.Server s : servers) {
-                    RadioButton rb = buildOption("局域网发现 · " + s.name + "\n" + s.url);
-                    rb.setId(View.generateViewId());
-                    urlGroup.addView(rb, insertAt++);
-                    optionUrls.put(rb.getId(), s.url);
-                    discoveredButtons.add(rb);
-                }
-                suppressCustomCheck = true;
-                try {
-                    customInput.setText("");
-                } finally {
-                    suppressCustomCheck = false;
-                }
-                urlGroup.check(discoveredButtons.get(0).getId());
-                setStatus("发现 " + servers.size() + " 台局域网服务器，已自动选中。点击「连接并进入网盘」即可连接。", false);
+                updateActionButtons();
             });
         }).start();
     }
@@ -784,15 +921,15 @@ public class MainActivity extends Activity {
     private void probeAndLoad(String url) {
         if (probing) return;
         probing = true;
-        if (connectBtn != null) connectBtn.setEnabled(false);
+        updateActionButtons();
         overlay.setVisibility(View.VISIBLE);
         setStatus("正在连接 " + url + " …", false);
         new Thread(() -> {
             final String err = probeServer(url);
             runOnUiThread(() -> {
                 probing = false;
-                if (connectBtn != null) connectBtn.setEnabled(true);
                 if (isFinishing() || isDestroyed()) return;
+                updateActionButtons();
                 if (err == null) {
                     overlay.setVisibility(View.GONE);
                     webView.loadUrl(url);
@@ -802,6 +939,15 @@ public class MainActivity extends Activity {
                 }
             });
         }).start();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (overlay != null && overlay.getVisibility() == View.VISIBLE) {
+            saveTailscaleValue();
+            savePublicValue();
+        }
     }
 
     private void clearAppCache() {

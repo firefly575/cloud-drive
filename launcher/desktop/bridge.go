@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,57 @@ func jsonQuote(s string) string {
 // It lives beside the saved server address so it is available without any server connection.
 func defaultPublicFile(profile string) string {
 	return filepath.Join(filepath.Dir(defaultStateFile(profile)), "public_url.txt")
+}
+
+func defaultTailscaleFile(profile string) string {
+	return filepath.Join(filepath.Dir(defaultStateFile(profile)), "tailscale_url.txt")
+}
+
+func readSavedTailscale(path string) string {
+	if path == "" {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	v, ok := normalizeServerURL(string(b))
+	if !ok {
+		return ""
+	}
+	return v
+}
+
+func isTailscaleURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	parts := strings.Split(host, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	var a, b int
+	if _, err := fmt.Sscanf(host, "%d.%d", &a, &b); err != nil {
+		return false
+	}
+	return a == 100 && b >= 64 && b <= 127
+}
+
+func (a *appState) handleSetTailscaleURL(raw string) {
+	target, ok := normalizeServerURL(raw)
+	if !ok {
+		return
+	}
+	a.tailscaleURL = target
+	if a.tailscaleFile != "" {
+		if err := os.MkdirAll(filepath.Dir(a.tailscaleFile), 0o755); err == nil {
+			if werr := os.WriteFile(a.tailscaleFile, []byte(target+"\n"), 0o600); werr != nil {
+				dbg("save tailscale url failed: %v", werr)
+			}
+		}
+	}
 }
 
 func readSavedPublicURL(path string) string {
@@ -107,7 +159,15 @@ func (a *appState) showConnectPage(reason, defaultURL string) {
 	if a == nil || a.wv == nil {
 		return
 	}
-	a.wv.SetHtml(connectPageHTML(reason, defaultURL, a.publicURL))
+	ts := a.tailscaleURL
+	if ts == "" && isTailscaleURL(defaultURL) {
+		ts = defaultURL
+	}
+	pub := a.publicURL
+	if pub == "" && defaultURL != "" && !isTailscaleURL(defaultURL) && !strings.HasPrefix(defaultURL, "http://127.0.0.1") {
+		pub = defaultURL
+	}
+	a.wv.SetHtml(connectPageHTML(reason, ts, pub))
 }
 
 // handleDiscover runs LAN discovery off the UI thread and pushes the result back to the
@@ -146,6 +206,9 @@ func (a *appState) handleSwitchServer(raw string) {
 					dbg("save server failed: %v", err)
 				}
 			}
+		}
+		if isTailscaleURL(target) {
+			a.handleSetTailscaleURL(target)
 		}
 		a.wv.Dispatch(func() {
 			a.baseURL = target

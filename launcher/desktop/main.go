@@ -168,20 +168,22 @@ const (
 )
 
 type appState struct {
-	wv         webview2.WebView
-	hwnd       windows.HWND
-	origProc   uintptr
-	quitting   bool
-	baseURL    string
-	managerURL string
-	managerExe string
-	managerCfg string
-	profileDir string
-	serverFile string
-	publicFile string
-	publicURL  string
-	keepCache  bool
-	devtools   bool
+	wv            webview2.WebView
+	hwnd          windows.HWND
+	origProc      uintptr
+	quitting      bool
+	baseURL       string
+	managerURL    string
+	managerExe    string
+	managerCfg    string
+	profileDir    string
+	serverFile    string
+	publicFile    string
+	publicURL     string
+	tailscaleFile string
+	tailscaleURL  string
+	keepCache     bool
+	devtools      bool
 
 	windowFile   string
 	lastNormal   winRect
@@ -248,6 +250,8 @@ func main() {
 	serverFile := defaultServerFile(profile)
 	publicFile := defaultPublicFile(profile)
 	publicURL := readSavedPublicURL(publicFile)
+	tailscaleFile := defaultTailscaleFile(profile)
+	tailscaleURL := readSavedTailscale(tailscaleFile)
 	if publicURL == "" {
 		if v, ok := normalizePublicURL(lc.PublicURL); ok {
 			publicURL = v
@@ -329,6 +333,8 @@ func main() {
 	a.serverFile = serverFile
 	a.publicFile = publicFile
 	a.publicURL = publicURL
+	a.tailscaleFile = tailscaleFile
+	a.tailscaleURL = tailscaleURL
 	a.keepCache = *keepCache
 	a.devtools = *devtools
 	a.windowFile = stateFile
@@ -412,7 +418,7 @@ func configureWebView(a *appState, wv webview2.WebView, devtools bool) {
 		dbg("settings error: %v", err)
 	}
 	// Dark background before first paint to avoid a white flash.
-	dbg("SetBackgroundColor: %v", wv.SetBackgroundColor(0x0C, 0x0A, 0x08))
+	dbg("SetBackgroundColor: %v", wv.SetBackgroundColor(0x14, 0x2A, 0x30))
 	scale := systemScale()
 	wv.SetSize(int(920*scale), int(620*scale), webview2.HintMin)
 	dbg("configured")
@@ -455,6 +461,8 @@ func configureWebView(a *appState, wv webview2.WebView, devtools bool) {
 			a.handleSwitchServer(strings.TrimPrefix(msg, "switch-server:"))
 		case strings.HasPrefix(msg, "set-public-url:"):
 			a.handleSetPublicURL(strings.TrimPrefix(msg, "set-public-url:"))
+		case strings.HasPrefix(msg, "set-tailscale-url:"):
+			a.handleSetTailscaleURL(strings.TrimPrefix(msg, "set-tailscale-url:"))
 		case msg == "discover":
 			a.handleDiscover()
 		case msg == "open-netdisk":

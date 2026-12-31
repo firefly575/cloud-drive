@@ -324,30 +324,54 @@
           <div class="modal-card modal-md" role="dialog" aria-modal="true">
             <h3 class="modal-title"><RefreshCw :size="17" /> 更换连接方式</h3>
             <p class="modal-text">当前访问地址：<span class="mono">{{ origin }}</span>。选择或填写要连接的服务端地址：</p>
-            <div class="conn-opts">
-              <label
-                v-for="o in connOptions"
-                :key="o.url"
-                class="conn-opt"
-                :class="{ active: connChoice === o.url, current: o.url === origin }"
-              >
-                <input type="radio" name="firefly-conn-option" :value="o.url" v-model="connChoice" @change="onPickOption" />
-                <span class="conn-opt-body">
-                  <span class="conn-opt-label">
-                    {{ o.label }}
-                    <span v-if="o.url === origin" class="tag on">当前</span>
-                  </span>
-                  <span class="conn-opt-url mono">{{ o.url }}</span>
-                  <span v-if="o.desc" class="conn-opt-desc">{{ o.desc }}</span>
-                </span>
-              </label>
-            </div>
-
-            <div class="conn-custom">
-              <label class="field-label" for="firefly-custom-url">自定义地址（外网 IP / 域名 / 内网 IP）</label>
+            <div class="conn-section">
+              <div class="conn-section-title">Tailscale</div>
+              <p class="conn-section-hint">填写电脑的 Tailscale 地址，填入后会记住</p>
               <div class="conn-custom-row">
                 <input
-                  id="firefly-custom-url"
+                  v-model.trim="tailscaleUrlInput"
+                  class="text-input mono"
+                  type="text"
+                  inputmode="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="例如 100.x.x.x:8080"
+                  @blur="saveTailscaleLocal"
+                  @keydown.enter="connectTailscale"
+                />
+                <button class="btn btn-primary sm" type="button" :disabled="connBusy" @click="connectTailscale">连接</button>
+              </div>
+            </div>
+
+            <div class="conn-section">
+              <div class="conn-section-title">内网搜索</div>
+              <p class="conn-section-hint">搜索同一 Wi-Fi 下的服务器，点击下面地址可选择</p>
+              <button class="btn btn-soft sm conn-search-btn" type="button" :disabled="discovering" @click="discoverLan">
+                <LoaderCircle v-if="discovering" class="spin" :size="15" /><Search v-else :size="15" />
+                {{ discovering ? '搜索中…' : '搜索局域网服务器' }}
+              </button>
+              <div v-if="discovered.length" class="conn-list">
+                <button
+                  v-for="o in discovered"
+                  :key="o.url"
+                  type="button"
+                  class="conn-list-item"
+                  :class="{ active: connChoice === o.url }"
+                  @click="connChoice = o.url"
+                >
+                  <span class="conn-list-name">{{ o.label }}</span>
+                  <span class="conn-list-url mono">{{ o.url }}</span>
+                </button>
+              </div>
+              <p v-else class="conn-custom-msg">{{ discoverHint }}</p>
+              <button class="btn btn-primary sm conn-full-btn" type="button" :disabled="connBusy || !lanSelected" @click="connectLan">连接所选服务器</button>
+            </div>
+
+            <div class="conn-section">
+              <div class="conn-section-title">公网 / 自定义</div>
+              <p class="conn-section-hint">填写公网 IP 或域名，地址后面要带端口 8080</p>
+              <div class="conn-custom-row">
+                <input
                   v-model.trim="customUrl"
                   class="text-input mono"
                   type="text"
@@ -356,21 +380,14 @@
                   spellcheck="false"
                   placeholder="例如 203.0.113.5:8080 或 nas.example.com:8080"
                   @input="onCustomInput"
+                  @keydown.enter="connectPublic"
                 />
-                <button class="btn btn-soft sm" type="button" :disabled="discovering" @click="discoverLan">
-                  <LoaderCircle v-if="discovering" class="spin" :size="15" /><Search v-else :size="15" />
-                  {{ discovering ? '搜索中…' : '搜索局域网' }}
-                </button>
+                <button class="btn btn-primary sm" type="button" :disabled="connBusy" @click="connectPublic">连接</button>
               </div>
-              <p class="conn-custom-msg">{{ discoverHint }}</p>
             </div>
 
-            <p class="modal-hint"><Info :size="13" /> Tailscale 只是可选方式之一：同一 Wi-Fi 下可以自动搜索或填写局域网地址，外网可以直接填写公网 IP / 域名（需在路由器或防火墙放行 8080 端口）。切换后访问地址会改变，各地址的登录状态相互独立，需要重新登录。</p>
             <div class="modal-actions">
-              <button class="btn btn-ghost" @click="connOpen = false">取消</button>
-              <button class="btn btn-primary" :disabled="!effectiveConn || effectiveConn === origin || connBusy" @click="applyConn">
-                <LoaderCircle v-if="connBusy" class="spin" :size="15" /> 切换并连接
-              </button>
+              <button class="btn btn-ghost" @click="connOpen = false">关闭</button>
             </div>
           </div>
         </div>
@@ -450,15 +467,9 @@ function onDownloadConcChange(e) {
 const initial = computed(() => String((state.user && state.user.username) || '?').slice(0, 1))
 const origin = computed(() => window.location.origin)
 
-// Presets used on desktop / in a normal browser. The Android launcher injects the same two
-// addresses through FireflyNative.serverOptions() so the APK stays the single source of truth.
-// They are only shortcuts: any LAN / public IP or domain can be typed in manually, and the
-// native launchers can also discover Firefly servers on the local network via UDP broadcast.
-// Replace the placeholder hosts with your own Tailscale / LAN addresses before building.
-const DEFAULT_SERVER_OPTIONS = [
-  { label: '选项 1 · Tailscale 地址（可选）', url: 'http://<TAILSCALE_IP>:8080', desc: '已安装并登录 Tailscale 时使用（可选）' },
-  { label: '选项 2 · 局域网地址（同一 Wi-Fi）', url: 'http://<LAN_IP>:8080', desc: '设备与服务器连接同一 Wi-Fi / 路由器时使用' },
-]
+// No built-in IP presets: Tailscale / LAN / public addresses are entered once by the user
+// (or supplied by the native launcher bridge) and remembered locally.
+const DEFAULT_SERVER_OPTIONS = []
 
 const connOpen = ref(false)
 const connBusy = ref(false)
@@ -468,6 +479,19 @@ const connChoice = ref('')
 const customUrl = ref('')
 const discovering = ref(false)
 const discoverMsg = ref('')
+const TAILSCALE_KEY = 'ff_tailscale_url'
+function readTailscaleLocal() {
+  try { return localStorage.getItem(TAILSCALE_KEY) || '' } catch (e) { return '' }
+}
+const tailscaleUrlInput = ref(readTailscaleLocal())
+function saveTailscaleLocal() {
+  const raw = tailscaleUrlInput.value.trim()
+  try {
+    if (raw) localStorage.setItem(TAILSCALE_KEY, raw)
+    else localStorage.removeItem(TAILSCALE_KEY)
+  } catch (e) { /* ignore */ }
+}
+const lanSelected = computed(() => discovered.value.some((o) => o.url === connChoice.value))
 
 const connOptions = computed(() => {
   const list = []
@@ -553,10 +577,69 @@ function openConnDialog() {
   presetOptions.value = readServerOptions()
   discovered.value = []
   discoverMsg.value = ''
-  customUrl.value = ''
-  const firstOther = presetOptions.value.find((o) => o.url !== origin.value)
-  connChoice.value = firstOther ? firstOther.url : ''
+  connChoice.value = ''
+  tailscaleUrlInput.value = readTailscaleLocal()
+  customUrl.value = readPublicUrl() || ''
   connOpen.value = true
+}
+
+function switchTo(target) {
+  if (!target) return
+  if (target === origin.value) {
+    toast('当前已连接该地址')
+    return
+  }
+  if (connBusy.value) return
+  const n = nativeBridge()
+  if (n && typeof n.switchServer === 'function') {
+    try {
+      connBusy.value = true
+      n.switchServer(target)
+      connOpen.value = false
+      connBusy.value = false
+      toast('正在切换连接方式…')
+    } catch (e) {
+      connBusy.value = false
+      toast('切换失败：' + (e && e.message ? e.message : e), 'err')
+    }
+    return
+  }
+  connBusy.value = true
+  toast('正在切换到 ' + target + ' …')
+  window.location.href = target
+}
+
+function connectTailscale() {
+  saveTailscaleLocal()
+  const target = normalizeServerUrl(tailscaleUrlInput.value)
+  if (!target) {
+    toast('请填写正确的 Tailscale 地址，例如 100.x.x.x:8080', 'err')
+    return
+  }
+  switchTo(target)
+}
+
+function connectLan() {
+  if (!lanSelected.value) {
+    toast('请先搜索并选择局域网服务器', 'err')
+    return
+  }
+  switchTo(connChoice.value)
+}
+
+function connectPublic() {
+  const raw = customUrl.value.trim()
+  const target = normalizeServerUrl(raw)
+  if (!target) {
+    toast('请填写正确的公网地址或域名，例如 203.0.113.5:8080', 'err')
+    return
+  }
+  const pub = normalizePublicUrl(raw)
+  if (pub) {
+    savePublicUrl(pub)
+    refreshPublicUrl(true)
+  }
+  switchTo(target)
 }
 
 function discoverLan() {
@@ -867,23 +950,22 @@ onBeforeUnmount(() => {
 .email-val { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .email-val .link-btn { color: var(--amber); font-size: 12.5px; font-weight: 600; padding: 0; }
 .conn-row { margin: -2px 0 12px; }
-.conn-opts { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
-.conn-opt {
-  display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
-  border: none; border-radius: var(--radius-sm);
-  background: var(--panel-2); cursor: pointer;
-  transition: background 0.15s ease;
+.conn-section { padding: 14px 0; border-top: 1px solid var(--line); }
+.conn-section:first-of-type { border-top: none; padding-top: 4px; }
+.conn-section-title { font-weight: 700; font-size: 14px; color: var(--amber-2); }
+.conn-section-hint { margin: 4px 0 9px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.conn-search-btn { width: 100%; }
+.conn-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.conn-list-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 12px;
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--panel-2);
+  color: var(--text); text-align: left; cursor: pointer;
 }
-.conn-opt:hover { background: var(--panel-3); }
-.conn-opt.active { background: var(--amber-soft); }
-.conn-opt.current { opacity: 0.88; }
-.conn-opt input { margin: 3px 0 0; flex: none; accent-color: var(--amber); width: 16px; height: 16px; }
-.conn-opt-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.conn-opt-label { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.conn-opt-url { color: var(--amber); font-size: 12.5px; word-break: break-all; }
-.conn-opt-desc { color: var(--muted); font-size: 12px; line-height: 1.45; }
-.conn-custom { margin-top: 14px; padding-top: 2px; border-top: 1px solid var(--line); }
-.conn-custom .field-label { margin-top: 12px; }
+.conn-list-item:hover { background: var(--panel-3); }
+.conn-list-item.active { background: var(--amber-soft); border-color: var(--amber-line); }
+.conn-list-name { font-weight: 600; font-size: 13px; }
+.conn-list-url { color: var(--amber); font-size: 12px; word-break: break-all; }
+.conn-full-btn { width: 100%; margin-top: 10px; }
 .conn-custom-row { display: flex; align-items: center; gap: 8px; }
 .conn-custom-row .text-input { flex: 1; min-width: 0; height: 38px; }
 .conn-custom-row .btn { flex: none; height: 38px; }
