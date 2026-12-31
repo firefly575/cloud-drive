@@ -161,7 +161,12 @@ async function sendCode() {
   try {
     const r = await http.post('/api/auth/send-code', { purpose: 'register', email: email.value.trim() })
     codeErr.value = false
-    codeMsg.value = `验证码已发送至 ${r.masked_email || email.value.trim()}，10 分钟内有效`
+    if (r && r.code) {
+      code.value = r.code
+      codeMsg.value = `服务端未配置发信邮箱，验证码：${r.code}（10 分钟内有效）`
+    } else {
+      codeMsg.value = `验证码已发送至 ${r.masked_email || email.value.trim()}，10 分钟内有效`
+    }
     startCooldown(r.cooldown || 60)
   } catch (e) {
     codeErr.value = true

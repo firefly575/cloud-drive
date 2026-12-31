@@ -69,9 +69,15 @@ func emailCodeHash(email, purpose, code string) string {
 	return sha256Hex([]byte("firefly-email-code\x00" + email + "\x00" + purpose + "\x00" + code))
 }
 
+func emailSettingConfigured(v string) bool {
+	v = strings.TrimSpace(v)
+	return v != "" && !strings.HasPrefix(v, "<") && !strings.HasSuffix(v, ">")
+}
+
 func (s *Server) emailConfigured() bool {
 	e := s.cfg.Email
-	return e.Enabled && strings.TrimSpace(e.SMTPHost) != "" && strings.TrimSpace(e.Username) != "" && strings.TrimSpace(e.Password) != ""
+	return e.Enabled && emailSettingConfigured(e.SMTPHost) &&
+		emailSettingConfigured(e.Username) && emailSettingConfigured(e.Password)
 }
 
 // sendMail delivers a plain-text UTF-8 message through the configured SMTP server.
@@ -86,7 +92,7 @@ func (s *Server) sendMail(to, subject, body string) error {
 		port = 465
 	}
 	from := strings.TrimSpace(e.From)
-	if from == "" {
+	if !emailSettingConfigured(from) {
 		from = strings.TrimSpace(e.Username)
 	}
 	fromName := strings.TrimSpace(e.FromName)
@@ -257,10 +263,6 @@ func (s *Server) handleSendEmailCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	purpose := strings.ToLower(strings.TrimSpace(req.Purpose))
-	if !s.emailConfigured() {
-		writeErr(w, 503, "email_not_configured", "服务端尚未配置发信邮箱，请联系管理员配置 SMTP 授权码")
-		return
-	}
 	var email string
 	var userID int64
 	var username string
@@ -330,6 +332,19 @@ func (s *Server) handleSendEmailCode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "server_error", "发送验证码失败")
 		return
 	}
+	if !s.emailConfigured() {
+		// No SMTP configured: show the code directly on the client instead of failing.
+		s.log.Printf("email not configured; code for purpose=%s email=%s returned to client", purpose, maskEmail(email))
+		writeJSON(w, 200, map[string]any{
+			"ok":                true,
+			"masked_email":      maskEmail(email),
+			"expires_in":        emailCodeTTL,
+			"cooldown":          emailCodeCooldown,
+			"code":              code,
+			"email_configured":  false,
+		})
+		return
+	}
 	if err := s.sendMail(email, "firefly网盘 邮箱验证码", s.emailCodeBody(purpose, code, username)); err != nil {
 		s.log.Printf("send email code to %s failed: %v", maskEmail(email), err)
 		writeErr(w, 502, "email_send_failed", "验证码邮件发送失败，请稍后再试或联系管理员检查发信邮箱配置")
@@ -337,10 +352,11 @@ func (s *Server) handleSendEmailCode(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Printf("email code sent purpose=%s to=%s from %s", purpose, maskEmail(email), clientIP(r))
 	writeJSON(w, 200, map[string]any{
-		"ok":           true,
-		"masked_email": maskEmail(email),
-		"expires_in":   emailCodeTTL,
-		"cooldown":     emailCodeCooldown,
+		"ok":               true,
+		"masked_email":     maskEmail(email),
+		"expires_in":       emailCodeTTL,
+		"cooldown":         emailCodeCooldown,
+		"email_configured": true,
 	})
 }
 

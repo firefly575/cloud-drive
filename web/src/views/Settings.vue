@@ -862,7 +862,12 @@ async function sendBindCode() {
   try {
     const r = await http.post('/api/auth/send-code', { purpose: 'bind', email: em })
     emailErr.value = false
-    emailMsg.value = `验证码已发送至 ${r.masked_email || em}，10 分钟内有效`
+    if (r && r.code) {
+      emailCode.value = r.code
+      emailMsg.value = `服务端未配置发信邮箱，验证码：${r.code}（10 分钟内有效）`
+    } else {
+      emailMsg.value = `验证码已发送至 ${r.masked_email || em}，10 分钟内有效`
+    }
     startEmailCooldown(r.cooldown || 60)
   } catch (e) {
     emailErr.value = true

@@ -35,7 +35,7 @@ const (
 	serviceName = "FireflyNetdisk"
 
 	winW = 880
-	winH = 815
+	winH = 860
 
 	wsOverlappedWindow = 0x00CF0000
 	wsVisible          = 0x10000000
@@ -70,6 +70,13 @@ const (
 	idEditVault   = 207
 	idEditTrash   = 208
 	idBtnSavePaths = 209
+	idChkEmail    = 210
+	idEditSmtpHost = 211
+	idEditSmtpPort = 212
+	idEditSmtpUser = 213
+	idEditSmtpPass = 214
+	idEditSmtpFrom = 215
+	idBtnSaveEmail = 216
 	idBtnStart    = 101
 	idBtnStop     = 102
 	idBtnRestart  = 103
@@ -647,6 +654,17 @@ func refreshStatus() {
 		b.WriteString("（未设置）")
 	}
 	b.WriteString("\nWebDAV：" + map[bool]string{true: "已启用 ", false: "未启用 "}[cfg.WebDAV.Enabled] + cfg.WebDAV.Listen + "\n")
+	if emailReady(cfg.Email) {
+		port := cfg.Email.SMTPPort
+		if port == 0 {
+			port = 465
+		}
+		b.WriteString(fmt.Sprintf("验证码发信邮箱：已配置（%s:%d，%s）\n", strings.TrimSpace(cfg.Email.SMTPHost), port, strings.TrimSpace(cfg.Email.Username)))
+	} else if cfg.Email.Enabled {
+		b.WriteString("验证码发信邮箱：启用但配置不完整（用户端会直接显示验证码）\n")
+	} else {
+		b.WriteString("验证码发信邮箱：未启用（用户端会直接显示验证码）\n")
+	}
 	b.WriteString("配置文件：" + cfgPath + "\n")
 	b.WriteString("普通文件储存目录：" + cfg.StorageRoot + "\n")
 	b.WriteString("加密文件储存目录：" + cfg.EffectiveVaultRoot() + "\n")
@@ -674,6 +692,98 @@ func refreshAllUI() {	go refreshStatus()
 			}
 			pSendMessageW.Call(h, bmSetCheck, v, 0)
 		}
+		showSetting := func(s string) string {
+			s = strings.TrimSpace(s)
+			if strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">") {
+				return ""
+			}
+			return s
+		}
+		setCtrlText(idEditSmtpHost, showSetting(cfg.Email.SMTPHost))
+		port := cfg.Email.SMTPPort
+		if port == 0 {
+			port = 465
+		}
+		setCtrlText(idEditSmtpPort, strconv.Itoa(port))
+		setCtrlText(idEditSmtpUser, showSetting(cfg.Email.Username))
+		setCtrlText(idEditSmtpPass, showSetting(cfg.Email.Password))
+		setCtrlText(idEditSmtpFrom, showSetting(cfg.Email.From))
+		if eh, _, _ := pGetDlgItem.Call(uintptr(appHWnd), idChkEmail); eh != 0 {
+			ev := uintptr(0)
+			if emailReady(cfg.Email) {
+				ev = 1
+			}
+			pSendMessageW.Call(eh, bmSetCheck, ev, 0)
+		}
+	}()
+}
+
+func emailReady(e config.EmailConfig) bool {
+	ok := func(v string) bool {
+		v = strings.TrimSpace(v)
+		return v != "" && !strings.HasPrefix(v, "<") && !strings.HasSuffix(v, ">")
+	}
+	return e.Enabled && ok(e.SMTPHost) && ok(e.Username) && ok(e.Password)
+}
+
+func saveEmailAction() {
+	cfg, err := loadCfg()
+	if err != nil {
+		uiMsg("读取配置失败：" + err.Error())
+		return
+	}
+	enabled := false
+	if h, _, _ := pGetDlgItem.Call(uintptr(appHWnd), idChkEmail); h != 0 {
+		r, _, _ := pSendMessageW.Call(h, bmGetCheck, 0, 0)
+		enabled = r == 1
+	}
+	host := strings.TrimSpace(ctrlText(idEditSmtpHost))
+	portRaw := strings.TrimSpace(ctrlText(idEditSmtpPort))
+	if portRaw == "" {
+		portRaw = "465"
+	}
+	port, perr := strconv.Atoi(portRaw)
+	if perr != nil || port < 1 || port > 65535 {
+		uiMsg("SMTP 端口无效，常用 465（SSL）或 587（STARTTLS）")
+		return
+	}
+	user := strings.TrimSpace(ctrlText(idEditSmtpUser))
+	pass := strings.TrimSpace(ctrlText(idEditSmtpPass))
+	from := strings.TrimSpace(ctrlText(idEditSmtpFrom))
+	if enabled {
+		if host == "" {
+			uiMsg("请填写 SMTP 主机，例如 smtp.qq.com")
+			return
+		}
+		if user == "" || pass == "" {
+			uiMsg("请填写发信邮箱账号和 SMTP 授权码")
+			return
+		}
+		if from == "" {
+			from = user
+		}
+	}
+	cfg.Email.Enabled = enabled
+	cfg.Email.SMTPHost = host
+	cfg.Email.SMTPPort = port
+	cfg.Email.Username = user
+	cfg.Email.Password = pass
+	cfg.Email.From = from
+	if strings.TrimSpace(cfg.Email.FromName) == "" || strings.HasPrefix(strings.TrimSpace(cfg.Email.FromName), "<") {
+		cfg.Email.FromName = "firefly网盘"
+	}
+	if err := config.Save(cfgPath, cfg); err != nil {
+		uiMsg("保存配置失败：" + err.Error())
+		return
+	}
+	if enabled {
+		uiMsg("验证码发信邮箱已保存（重启服务端后生效）")
+	} else {
+		uiMsg("已关闭发信邮箱；未配置邮箱时验证码会直接显示在用户端（重启服务端后生效）")
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		startAction("restart", "重启服务端")
 	}()
 }
 
@@ -892,6 +1002,8 @@ func wndProc(hwnd windows.HWND, msg uint32, wparam, lparam uintptr) uintptr {
 			go saveDavAction()
 		case idBtnSavePaths:
 			go savePathsAction()
+		case idBtnSaveEmail:
+			go saveEmailAction()
 		}
 		return 0
 	case wmTimer:
@@ -940,9 +1052,25 @@ func createUI(hwnd windows.HWND) {
 	makeControl(hwnd, "EDIT", "0.0.0.0:8081", wsChild|wsVisible|wsTabStop|esAutoHScroll, 18, 576, 280, 32, idEditDav)
 	makeControl(hwnd, "BUTTON", "保存 WebDAV 配置", wsChild|wsVisible|wsTabStop|bsPushButton, 308, 574, 160, 36, idBtnSaveDav)
 
+	// Verification email (SMTP) section
+	makeControl(hwnd, "STATIC", "验证码发信邮箱（SMTP；不启用或未配置时，发送验证码会直接在用户端显示）", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 620, 660, 22, 0)
+	makeControl(hwnd, "BUTTON", "启用发信邮箱", wsChild|wsVisible|wsTabStop|bsAutoCheckBox, 700, 618, 150, 24, idChkEmail)
+	makeControl(hwnd, "STATIC", "SMTP 主机：", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 654, 78, 24, 0)
+	makeControl(hwnd, "EDIT", "", wsChild|wsVisible|wsTabStop|esAutoHScroll, 96, 650, 260, 30, idEditSmtpHost)
+	makeControl(hwnd, "STATIC", "端口：", wsChild|wsVisible|ssLeft|ssNoPrefix, 364, 654, 42, 24, 0)
+	makeControl(hwnd, "EDIT", "465", wsChild|wsVisible|wsTabStop|esAutoHScroll, 410, 650, 70, 30, idEditSmtpPort)
+	makeControl(hwnd, "STATIC", "用户名：", wsChild|wsVisible|ssLeft|ssNoPrefix, 488, 654, 58, 24, 0)
+	makeControl(hwnd, "EDIT", "", wsChild|wsVisible|wsTabStop|esAutoHScroll, 548, 650, 284, 30, idEditSmtpUser)
+	makeControl(hwnd, "STATIC", "授权码：", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 694, 60, 24, 0)
+	makeControl(hwnd, "EDIT", "", wsChild|wsVisible|wsTabStop|esAutoHScroll, 82, 690, 280, 30, idEditSmtpPass)
+	makeControl(hwnd, "STATIC", "发件人：", wsChild|wsVisible|ssLeft|ssNoPrefix, 370, 694, 58, 24, 0)
+	makeControl(hwnd, "EDIT", "", wsChild|wsVisible|wsTabStop|esAutoHScroll, 430, 690, 270, 30, idEditSmtpFrom)
+	makeControl(hwnd, "BUTTON", "保存邮箱配置", wsChild|wsVisible|wsTabStop|bsPushButton, 718, 686, 150, 38, idBtnSaveEmail)
+	makeControl(hwnd, "STATIC", "提示：QQ/163 等邮箱请填写 SMTP 授权码而不是登录密码；发件人留空默认同用户名；保存后自动重启服务端生效。", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 726, 840, 22, 0)
+
 	// Info / messages line
-	makeControl(hwnd, "STATIC", "提示：修改配置（公网地址 / 储存路径 / WebDAV）后会自动重启服务端使其生效；启动/停止 Windows 服务需要管理员权限（会弹出 UAC 确认）。", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 628, 840, 46, 0)
-	makeControl(hwnd, "STATIC", "", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 684, 840, 46, idCfgInfo)
+	makeControl(hwnd, "STATIC", "提示：修改配置（公网地址 / 储存路径 / WebDAV / 发信邮箱）后会自动重启服务端使其生效；启动/停止 Windows 服务需要管理员权限（会弹出 UAC 确认）。", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 752, 840, 32, 0)
+	makeControl(hwnd, "STATIC", "", wsChild|wsVisible|ssLeft|ssNoPrefix, 18, 788, 840, 44, idCfgInfo)
 }
 var wndProcCB uintptr
 
