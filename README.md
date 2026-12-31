@@ -1,5 +1,8 @@
 # Firefly 网盘（cloud-drive）
 
+## 直接去release下载服务器程序和软件就可以直接使用了
+### 如果内网查找服务器找不到有可能是因为路由器开启了AP 隔离/无线客户端隔离或用了访客网络，可以到路由器关闭这个设置或者把内网地址填到公网连接的IP那里
+
 Firefly 是一个自托管的私有网盘，包含 Go 服务端、Vue 3 Web 前端、服务器管理器、Windows 桌面客户端和 Android 客户端。
 
 - 仓库：<https://github.com/firefly575/cloud-drive>
