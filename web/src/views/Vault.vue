@@ -55,13 +55,13 @@ onMounted(() => {
 <style scoped>
 .vault-locked {
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;
-  padding: 64px 20px; border-radius: var(--radius); border: 1px dashed var(--line);
-  background: rgba(255, 255, 255, 0.015);
+  padding: 64px 20px; border-radius: var(--radius); border: none;
+  background: transparent;
 }
 .vault-locked .vault-badge {
-  width: 84px; height: 84px; border-radius: 26px; display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, rgba(255, 194, 71, 0.24), rgba(255, 138, 31, 0.08));
-  border: 1px solid var(--amber-line); color: var(--amber);
+  width: 76px; height: 76px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  background: var(--panel-2);
+  border: none; color: var(--amber);
 }
 .vault-locked h3 { margin: 6px 0 0; font-size: 18px; }
 .vault-locked p { margin: 0 0 6px; max-width: 480px; color: var(--muted); font-size: 13px; line-height: 1.65; }
