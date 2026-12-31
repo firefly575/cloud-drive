@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firefly 服务器管理器</title>
+<style>
+:root{--bg:#080c12;--panel:#101620;--panel2:#0c121a;--line:rgba(255,255,255,.08);--text:#e9eef6;--muted:#8e9cb0;--amber:#ffb020;--amber2:#ffd166;--green:#3ddc97;--red:#ff6b6b;--blue:#6ea8ff}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:radial-gradient(1100px 600px at 10% -10%,rgba(255,176,32,.12),transparent 60%),radial-gradient(900px 500px at 100% 0%,rgba(90,140,255,.10),transparent 55%),var(--bg);color:var(--text);min-height:100vh;font-size:14px}
+.wrap{max-width:1320px;margin:0 auto;padding:22px 22px 60px}
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.logo{width:40px;height:40px;border-radius:14px;background:radial-gradient(circle at 35% 30%,#fff6d6,#ffb020 55%,#a85f00);box-shadow:0 0 28px rgba(255,176,32,.55),inset 0 0 12px rgba(255,255,255,.35);flex:none}
+h1{font-size:20px;margin:0;letter-spacing:.3px}
+.sub{color:var(--muted);font-size:12px;margin-top:3px}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:99px;font-size:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted)}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.pill.ok{color:#9df3cc;border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.08)}.pill.ok .dot{background:var(--green);box-shadow:0 0 10px var(--green)}
+.pill.bad{color:#ffb3b3;border-color:rgba(255,107,107,.35);background:rgba(255,107,107,.08)}.pill.bad .dot{background:var(--red);box-shadow:0 0 10px var(--red)}
+.pill.warn{color:#ffe0a3;border-color:rgba(255,176,32,.35);background:rgba(255,176,32,.08)}.pill.warn .dot{background:var(--amber)}
+.spacer{flex:1}
+button,.btn{font-family:inherit;font-size:13px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--text);padding:9px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:.15s;text-decoration:none}
+button:hover,.btn:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.16)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:linear-gradient(135deg,#ffc24a,#ff9f1a);color:#1c1304;border-color:transparent;font-weight:700}
+button.danger{color:#ffb3b3;border-color:rgba(255,107,107,.3)}button.danger:hover{background:rgba(255,107,107,.12)}
+button.ghost{background:transparent}
+.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+.card{background:linear-gradient(180deg,rgba(20,27,39,.92),rgba(13,19,28,.92));border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 18px 50px rgba(0,0,0,.25);min-width:0}
+.card h2{font-size:13px;font-weight:600;color:#c8d3e3;margin:0 0 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;letter-spacing:.3px}
+.card h2 .tag{font-size:11px;color:var(--muted);font-weight:400}
+.span3{grid-column:span 3}.span4{grid-column:span 4}.span5{grid-column:span 5}.span6{grid-column:span 6}.span7{grid-column:span 7}.span8{grid-column:span 8}.span12{grid-column:span 12}
+@media(max-width:1000px){.span3,.span4{grid-column:span 6}.span5,.span7,.span8{grid-column:span 12}}
+@media(max-width:640px){.span3,.span4,.span6{grid-column:span 12}.wrap{padding:16px 12px 50px}}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:13px;align-items:center}
+.kv .k{color:var(--muted)}.kv .v{word-break:break-all;text-align:right}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.metric .label{color:var(--muted);font-size:12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.metric .value{font-size:27px;font-weight:700;letter-spacing:-.5px;line-height:1.15}
+.metric .value small{font-size:13px;font-weight:500;color:var(--muted);margin-left:3px}
+.metric .foot{color:var(--muted);font-size:11px;margin-top:8px}
+.metric.amber .value{color:var(--amber2)}.metric.green .value{color:var(--green)}.metric.blue .value{color:var(--blue)}
+.bar{height:7px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:10px}
+.bar>i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ffb020,#ffd166);transition:width .4s}
+.bar.ok>i{background:linear-gradient(90deg,#1fb37a,#3ddc97)}.bar.hot>i{background:linear-gradient(90deg,#ff7b5a,#ffb020)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.switch{position:relative;display:inline-block;width:42px;height:24px;flex:none}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:rgba(255,255,255,.13);border-radius:99px;transition:.2s;cursor:pointer}.slider:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s}.switch input:checked+.slider{background:var(--amber)}.switch input:checked+.slider:before{transform:translateX(18px)}
+input[type=text],input[type=number]{background:#0a1018;border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px 10px;font-family:inherit;font-size:13px;outline:none;min-width:0}
+input:focus{border-color:rgba(255,176,32,.6);box-shadow:0 0 0 3px rgba(255,176,32,.12)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:500;padding:0 10px 8px;white-space:nowrap}
+td{padding:9px 10px;border-top:1px solid rgba(255,255,255,.05);vertical-align:middle}
+.tablewrap{overflow:auto}
+.empty{color:var(--muted);padding:16px 4px;font-size:13px}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.badge.direct{color:#9df3cc;border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.08)}
+.badge.relay{color:#ffe0a3;border-color:rgba(255,176,32,.35);background:rgba(255,176,32,.08)}
+.badge.offline{opacity:.5}
+.badge.up{color:#ffe0a3;border-color:rgba(255,176,32,.35)}.badge.blue{color:#a8c8ff;border-color:rgba(110,168,255,.35)}
+.tabs{display:flex;gap:6px}.tabs button{padding:5px 10px;font-size:12px;border-radius:8px}.tabs button.active{background:rgba(255,176,32,.14);color:var(--amber2);border-color:rgba(255,176,32,.35)}
+pre.logs{margin:12px 0 0;background:#070b11;border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:12px 14px;height:300px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.65;color:#b9c7da;white-space:pre-wrap;word-break:break-all}
+.note{font-size:12px;color:var(--muted);line-height:1.65;margin-top:10px}
+.note code{background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px;color:#d7e2f2}
+#toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:#1a2331;border:1px solid var(--line);color:#fff;padding:11px 18px;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.25s;max-width:90vw;font-size:13px;z-index:99}
+#toast.show{opacity:1;transform:translate(-50%,0)}#toast.err{border-color:rgba(255,107,107,.5);color:#ffc2c2}
+.copy{cursor:pointer}.copy:hover{color:var(--amber2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"></div>
+    <div><h1>Firefly 服务器管理器</h1><div class="sub">本地面板 · 仅监听 127.0.0.1 · 进程控制通过 Windows 服务 / 受控子进程封装</div></div>
+    <div class="spacer"></div>
+    <span id="statusPill" class="pill"><span class="dot"></span><span id="statusText">连接中…</span></span>
+    <span class="pill" id="clock">--:--:--</span>
+  </header>
+
+  <div class="actions">
+    <button class="primary" id="btnStart">▶ 启动服务端</button>
+    <button id="btnRestart">⟳ 重启服务端</button>
+    <button class="danger" id="btnStop">■ 停止服务端</button>
+    <span class="spacer"></span>
+    <a class="btn" id="openWeb" href="http://127.0.0.1:8080" target="_blank" rel="noopener">打开网盘 Web 端 ↗</a>
+  </div>
+
+  <div class="grid">
+    <div class="card span5">
+      <h2>服务运转状态 <span class="tag" id="modeTag">--</span></h2>
+      <div class="kv">
+        <span class="k">运行模式</span><span class="v" id="svcMode">-</span>
+        <span class="k">进程 PID</span><span class="v mono" id="svcPid">-</span>
+        <span class="k">运行时长</span><span class="v" id="svcUptime">-</span>
+        <span class="k">健康检查</span><span class="v" id="svcHealth">-</span>
+        <span class="k">API 地址</span><span class="v mono" id="svcUrl">-</span>
+        <span class="k">服务端程序</span><span class="v mono" id="svcExe">-</span>
+      </div>
+      <div class="row" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+        <label class="switch"><input type="checkbox" id="autoStart"><span class="slider"></span></label>
+        <div><div style="font-size:13px">开机自启（Windows 服务）</div><div class="note" style="margin-top:2px" id="autoHint">正在读取…</div></div>
+      </div>
+    </div>
+
+    <div class="card span3">
+      <h2>WebDAV <span class="tag">独立端口 · 复用鉴权</span></h2>
+      <div class="row" style="margin-bottom:12px">
+        <label class="switch"><input type="checkbox" id="davEnabled"><span class="slider"></span></label>
+        <span style="font-size:13px">启用 WebDAV 服务</span>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">监听地址</div>
+      <div class="row"><input type="text" id="davListen" value="0.0.0.0:8081" style="flex:1"><button class="primary" id="davSave">保存并重启</button></div>
+      <div class="note">WebDAV 仅暴露常规文件，不暴露加密空间与回收站。URL：<span class="mono" id="davUrl">-</span></div>
+      <div class="note">账号为网盘用户名，密码为登录令牌（Basic Auth）。</div>
+    </div>
+
+    <div class="card span12">
+      <h2>公网访问 <span class="tag">分享链接 / 客户端设置读取</span></h2>
+      <div class="row">
+        <input type="text" id="publicUrl" placeholder="例如 https://pan.example.com 或 http://203.0.113.5:8080" style="flex:1;min-width:240px" autocomplete="off" spellcheck="false">
+        <button class="primary" id="publicSave">保存公网地址</button>
+      </div>
+      <div class="note">保存后写入服务端 <code>config.json</code> 的 <code>manager.public_url</code>，并随服务重启生效；网盘客户端的「设置 → 公网地址」可读取，分享链接也会优先使用该地址。留空表示清除。</div>
+      <div class="note">当前公网地址：<span class="mono" id="publicShow">未设置</span>。通过公网访问请放行 TCP 8080（Web）/ 8081（WebDAV），推荐使用 HTTPS 反向代理。</div>
+    </div>
+
+    <div class="card span4">
+      <h2>Tailscale 组网 <span class="tag" id="tsState">-</span></h2>
+      <div class="kv">
+        <span class="k">本机 Tailscale IP</span><span class="v mono copy" id="tsIps">-</span>
+        <span class="k">Web 端地址</span><span class="v mono copy" id="tsWeb">-</span>
+        <span class="k">WebDAV 地址</span><span class="v mono copy" id="tsDav">-</span>
+      </div>
+      <div class="note" id="tsHint">正在读取 Tailscale 状态…</div>
+    </div>
+
+    <div class="card span3 metric amber">
+      <div class="label"><span>请求延迟</span><span id="latCount">--</span></div>
+      <div class="value" id="latAvg">--<small>ms</small></div>
+      <div class="foot" id="latFoot">P50 -- · P95 -- · P99 --</div>
+    </div>
+    <div class="card span3 metric blue">
+      <div class="label"><span>上传吞吐</span><span>写入分块</span></div>
+      <div class="value" id="upRate">--<small>B/s</small></div>
+      <div class="foot" id="upFoot">累计 --</div>
+    </div>
+    <div class="card span3 metric green">
+      <div class="label"><span>下载吞吐</span><span>流式读取</span></div>
+      <div class="value" id="downRate">--<small>B/s</small></div>
+      <div class="foot" id="downFoot">累计 --</div>
+    </div>
+    <div class="card span3 metric">
+      <div class="label"><span>活跃会话 / 吞吐请求</span><span id="rps">-- req/s</span></div>
+      <div class="value" id="activeUp">--<small>上传会话</small></div>
+      <div class="foot" id="activeFoot">活跃下载 -- · 总请求 -- · 5xx --</div>
+    </div>
+
+    <div class="card span5">
+      <h2>磁盘使用率 <span class="tag" id="diskPath">-</span></h2>
+      <div class="metric">
+        <div class="value" id="diskPct">--<small>%</small></div>
+        <div class="bar" id="diskBar"><i style="width:0%"></i></div>
+        <div class="foot" id="diskText">已用 -- / 总计 --</div>
+      </div>
+      <div class="kv" style="margin-top:12px">
+        <span class="k">Firefly 逻辑占用</span><span class="v" id="ffBytes">-</span>
+        <span class="k">文件数 / 用户数</span><span class="v" id="ffFiles">-</span>
+      </div>
+    </div>
+
+    <div class="card span7">
+      <h2>在线文件传输 <span class="tag" id="xferTag">0 个上传会话 · 0 个下载</span></h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>类型</th><th>用户</th><th>文件</th><th>进度</th><th>已传 / 总量</th><th>更新时间</th></tr></thead>
+          <tbody id="xferBody"><tr><td colspan="6" class="empty">暂无进行中的传输</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card span5">
+      <h2>Tailscale 设备 <span class="tag" id="tsCounts">-</span></h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>设备</th><th>连接方式</th><th>地址</th></tr></thead>
+          <tbody id="peerBody"><tr><td colspan="3" class="empty">暂无 Tailscale 数据</td></tr></tbody>
+        </table>
+      </div>
+      <div class="note">直连可避免 DERP 中继。若显示中继，请检查两端 NAT / 防火墙 UDP 41641，并在 Tailscale ACL 中只允许你的设备互访 8080/8081。</div>
+    </div>
+
+    <div class="card span12">
+      <h2>日志（自动轮转，单文件 10MB × 5 份）
+        <span class="row">
+          <span class="tabs" id="logTabs"><button data-src="server" class="active">服务端</button><button data-src="manager">管理器</button><button data-src="process">子进程输出</button></span>
+          <label class="row" style="gap:6px;font-weight:400;color:var(--muted);font-size:12px"><input type="checkbox" id="logAuto" checked> 自动刷新</label>
+          <button id="logRefresh" style="padding:5px 10px;font-size:12px">刷新</button>
+        </span>
+      </h2>
+      <pre class="logs" id="logBox">加载日志中…</pre>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const state={overview:null,metrics:null,tailscale:null,logs:null,logSrc:'server',busy:false};
+const fmtBytes=(n)=>{n=Number(n)||0;if(n<1024)return n+' B';const u=['KB','MB','GB','TB','PB'];let i=-1;do{n/=1024;i++}while(n>=1024&&i<u.length-1);return n.toFixed(n>=100?0:n>=10?1:2)+' '+u[i]};
+const fmtBps=(n)=>{n=Number(n)||0;if(n<1)return '0 B/s';return fmtBytes(n)+'/s'};
+const fmtDur=(s)=>{s=Math.floor(Number(s)||0);const d=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60);s%=60;if(d)return `${d}天 ${h}小时`;if(h)return `${h}小时 ${m}分`;if(m)return `${m}分 ${s}秒`;return `${s}秒`};
+const fmtTime=(ts)=>{if(!ts)return '-';const d=new Date(ts*1000);const p=x=>String(x).padStart(2,'0');return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
+const esc=(s)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg,err){const t=$('toast');t.textContent=msg;t.className='show'+(err?' err':'');clearTimeout(toast._t);toast._t=setTimeout(()=>t.className='',err?4200:2600)}
+async function api(path,opts){const res=await fetch(path,opts);let data=null;try{data=await res.json()}catch(e){}if(!res.ok)throw new Error((data&&(data.message||data.error))||('HTTP '+res.status));return data}
+function setBusy(b){state.busy=b;['btnStart','btnStop','btnRestart','davSave','autoStart','publicSave'].forEach(id=>{if(id==='autoStart')$(id).disabled=b;else $(id).disabled=b})}
+
+function renderOverview(){
+  const o=state.overview;if(!o)return;const s=o.service,h=s.health||{};
+  const pill=$('statusPill'),txt=$('statusText');
+  if(s.status==='running'){pill.className='pill ok';txt.textContent='运行中'}
+  else if(s.status==='starting'){pill.className='pill warn';txt.textContent='启动中…'}
+  else if(s.status==='stopped'){pill.className='pill bad';txt.textContent='已停止'}
+  else {pill.className='pill warn';txt.textContent=s.status}
+  $('modeTag').textContent=s.mode==='service'?'Windows 服务模式':'受控子进程托管';
+  $('svcMode').textContent=s.mode==='service'?(s.installed?'Windows 服务 FireflyNetdisk（开机自启）':'Windows 服务'):'管理器托管子进程（管理器退出后服务端继续运行）';
+  $('svcPid').textContent=s.pid?s.pid:'-';
+  $('svcUptime').textContent=h.uptime_seconds!=null?fmtDur(h.uptime_seconds):'-';
+  if(s.online){const c=h.checks||{};$('svcHealth').innerHTML=`<span class="badge direct">数据库 ${esc(c.database||'ok')}</span> <span class="badge direct">存储 ${esc(c.storage||'ok')}</span>`}
+  else{$('svcHealth').innerHTML='<span class="badge relay">服务端未响应 /healthz</span>'}
+  $('svcUrl').textContent=s.server_url;
+  $('svcExe').textContent=s.server_exe;
+  const webUrl=s.server_url.replace('127.0.0.1','127.0.0.1');$('openWeb').href=webUrl;
+  $('autoStart').checked=!!s.autostart;
+  $('autoHint').textContent=s.mode==='service'?(s.autostart?'已安装为自动启动服务，开机后无需登录即可运行':'服务已安装但未设为自动启动'):'开启后将安装 Windows 服务（需管理员权限）；也可运行 deploy\\install-service.bat';
+  $('davEnabled').checked=!!o.webdav.enabled;$('davListen').value=o.webdav.listen;
+  $('davUrl').textContent=(state.tailscale&&state.tailscale.self&&state.tailscale.self.ips&&state.tailscale.self.ips[0]?state.tailscale.self.ips[0]:'127.0.0.1')+':'+(o.webdav.listen.split(':').pop()||'8081');
+  const pu=$('publicUrl');
+  if(pu&&document.activeElement!==pu)pu.value=o.public_url||'';
+  if($('publicShow'))$('publicShow').textContent=o.public_url||'未设置';
+  renderTailscale();
+}
+
+function renderMetrics(){
+  const m=state.metrics;if(!m)return;
+  if(!m.online){$('latAvg').innerHTML='--<small>ms</small>';$('upRate').innerHTML='--<small>B/s</small>';$('downRate').innerHTML='--<small>B/s</small>';$('activeUp').innerHTML='--<small>上传会话</small>';$('diskPct').innerHTML='--<small>%</small>';return}
+  $('latAvg').innerHTML=`${(m.latency_avg_ms||0).toFixed(2)}<small>ms</small>`;
+  $('latFoot').textContent=`P50 ${(m.latency_p50_ms||0).toFixed(2)} · P95 ${(m.latency_p95_ms||0).toFixed(2)} · P99 ${(m.latency_p99_ms||0).toFixed(2)} ms`;
+  $('latCount').textContent=`样本 ${m.requests_total||0}`;
+  $('upRate').innerHTML=`${fmtBps(m.upload_bps).replace(' B/s','')}<small>B/s</small>`;
+  $('upFoot').textContent=`累计 ${fmtBytes(m.upload_bytes_total)} · 分块请求 ${m.upload_chunk_requests_total||0}`;
+  $('downRate').innerHTML=`${fmtBps(m.download_bps).replace(' B/s','')}<small>B/s</small>`;
+  $('downFoot').textContent=`累计 ${fmtBytes(m.download_bytes_total)} · 下载请求 ${m.download_requests_total||0}`;
+  $('activeUp').innerHTML=`${m.active_upload_sessions||0}<small>上传会话</small>`;
+  $('rps').textContent=`${(m.requests_per_second||0).toFixed(1)} req/s`;
+  $('activeFoot').textContent=`活跃下载 ${m.active_downloads||0} · 总请求 ${m.requests_total||0} · 5xx ${m.requests_errors||0} · 在线 ${m.requests_in_flight||0}`;
+  const d=m.disk||{};const pct=Math.max(0,Math.min(100,(d.usage_ratio||0)*100));
+  $('diskPct').innerHTML=`${pct.toFixed(1)}<small>%</small>`;$('diskBar').className='bar '+(pct>88?'hot':pct<70?'ok':'');$('diskBar').firstElementChild.style.width=pct+'%';
+  $('diskText').textContent=`已用 ${fmtBytes(d.used)} / 总计 ${fmtBytes(d.total)} · 可用 ${fmtBytes(d.free)}`;
+  $('diskPath').textContent=d.path||'-';
+  const st=m.storage||{};$('ffBytes').textContent=fmtBytes(st.blob_bytes);$('ffFiles').textContent=`${st.files||0} 个文件 / ${st.users||0} 个用户`;
+  const ups=m.active_uploads||[],dls=m.downloads||[];
+  $('xferTag').textContent=`${ups.length} 个上传会话 · ${dls.length} 个下载`;
+  const rows=[];
+  ups.forEach(u=>{rows.push(`<tr><td><span class="badge up">上传</span></td><td>${esc(u.user)}</td><td title="${esc(u.name)}">${esc(shortName(u.name))}${u.scope==='vault'?' <span class="badge">加密</span>':''}</td><td style="min-width:110px"><div class="bar" style="margin:0"><i style="width:${Math.min(100,u.percent||0).toFixed(1)}%"></i></div><span class="mono" style="font-size:11px;color:var(--muted)">${(u.percent||0).toFixed(1)}% · ${u.done_chunks}/${u.total_chunks} 块</span></td><td class="mono">${fmtBytes(u.uploaded)} / ${fmtBytes(u.size)}</td><td class="mono">${fmtTime(u.updated_at)}</td></tr>`)});
+  dls.forEach(d=>{const pct=d.total>0?Math.min(100,d.transferred/d.total*100):0;rows.push(`<tr><td><span class="badge blue">下载</span></td><td>#${d.file_id}</td><td title="${esc(d.name)}">${esc(shortName(d.name))}</td><td style="min-width:110px"><div class="bar" style="margin:0"><i style="width:${pct.toFixed(1)}%"></i></div><span class="mono" style="font-size:11px;color:var(--muted)">${pct.toFixed(1)}%</span></td><td class="mono">${fmtBytes(d.transferred)} / ${fmtBytes(d.total)}</td><td class="mono">${fmtTime(d.started_at)}</td></tr>`)});
+  $('xferBody').innerHTML=rows.length?rows.join(''):'<tr><td colspan="6" class="empty">暂无进行中的传输</td></tr>';
+}
+function shortName(n){n=String(n||'');return n.length>22?n.slice(0,20)+'…':n}
+
+function renderTailscale(){
+  const t=state.tailscale,o=state.overview;if(!t)return;
+  $('tsState').textContent=t.available?(t.backend_state||'未知'):'不可用';
+  const ip=(t.available&&t.self&&t.self.ips&&t.self.ips[0])||'';
+  $('tsIps').textContent=ip||(t.available?'未分配':'—');
+  const webPort=(o&&o.service.server_url.split(':').pop())||'8080';
+  const davPort=o&&o.webdav.listen.split(':').pop(); 
+  $('tsWeb').textContent=ip?`http://${ip}:${webPort}`:'—';
+  $('tsDav').textContent=ip&&o&&o.webdav.enabled?`http://${ip}:${davPort}`:'—';
+  if(!t.available){$('tsHint').textContent=t.error||'Tailscale 不可用';$('peerBody').innerHTML='<tr><td colspan="3" class="empty">暂无 Tailscale 数据</td></tr>';$('tsCounts').textContent='-';return}
+  let hint='';
+  if(t.online_count===0)hint='当前没有在线的其他设备。在两台设备登录同一 Tailscale 账号后，用上方 100.x 地址直连即可。';
+  else if(t.relay_count>0)hint=`有 ${t.relay_count} 台在线设备正走 DERP 中继。直连失败时 Tailscale 会自动回退到中继；检查两端 NAT 与 UDP 41641 端口映射可提升为直连。`;
+  else hint=`${t.direct_count} 台在线设备全部直连（P2P），不经过中继服务器。`;
+  $('tsHint').textContent=hint;
+  $('tsCounts').textContent=`${t.online_count} 台在线 · ${t.direct_count} 直连 · ${t.relay_count} 中继`;
+  const peers=t.peers||[];
+  $('peerBody').innerHTML=peers.length?peers.slice(0,14).map(p=>{
+    const cls=p.connection==='direct'?'direct':p.connection==='relay'?'relay':'offline';
+    const label=p.connection==='direct'?'直连':p.connection==='relay'?'中继':'空闲';
+    return `<tr><td>${esc(p.hostname||p.dns_name)}<div style="font-size:11px;color:var(--muted)">${esc(p.os||'')} ${p.online?'':'· 离线'}</div></td><td><span class="badge ${cls}">${label}</span></td><td class="mono">${esc((p.ips||[])[0]||'-')}</td></tr>`
+  }).join(''):'<tr><td colspan="3" class="empty">Tailnet 中还没有其他设备</td></tr>';
+}
+function renderLogs(){
+  if(!state.logs)return;const lines=state.logs[state.logSrc]||[];const box=$('logBox');
+  box.textContent=lines.length?lines.join('\n'):'（暂无日志）';box.scrollTop=box.scrollHeight;
+}
+
+let logTimer=null;
+async function refreshAll(){
+  const jobs=[
+    api('/api/overview').then(o=>{state.overview=o;renderOverview()}).catch(e=>{$('statusPill').className='pill bad';$('statusText').textContent='管理器无法读取状态'}),
+    api('/api/metrics').then(m=>{state.metrics=m;renderMetrics()}).catch(()=>{state.metrics={online:false};renderMetrics()}),
+  ];
+  await Promise.all(jobs);
+}
+async function refreshTailscale(){try{state.tailscale=await api('/api/tailscale');renderTailscale();if(state.overview)renderOverview()}catch(e){}}
+async function refreshLogs(){if(!$('logAuto').checked&&state.logsLoaded)return;try{state.logs=await api('/api/logs?tail=300');state.logsLoaded=true;renderLogs()}catch(e){}}
+async function doAction(action,label){
+  if(state.busy)return;setBusy(true);toast(label+'中…');
+  try{const res=await api('/api/service/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});state.overview=res;renderOverview();toast(label+'成功');await refreshAll()}
+  catch(e){toast(e.message,true)}finally{setBusy(false)}
+}
+$('btnStart').onclick=()=>doAction('start','启动');
+$('btnStop').onclick=()=>doAction('stop','停止');
+$('btnRestart').onclick=()=>doAction('restart','重启');
+$('davSave').onclick=async()=>{
+  const enabled=$('davEnabled').checked,listen=$('davListen').value.trim();
+  setBusy(true);toast('正在保存 WebDAV 配置并重启…');
+  try{const res=await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({webdav_enabled:enabled,webdav_listen:listen,restart:true})});toast(res.restarted?'WebDAV 配置已保存，服务已重启':('配置已保存'+(res.restart_error?'，但重启失败：'+res.restart_error:'')));state.overview=res.overview;renderOverview();await refreshAll()}
+  catch(e){toast(e.message,true)}finally{setBusy(false)}
+};
+$('publicSave').onclick=async()=>{
+  const v=$('publicUrl').value.trim();
+  setBusy(true);toast('正在保存公网地址…');
+  try{const res=await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_url:v,restart:true})});toast('公网地址已保存'+(res.restarted?'，服务已重启':''));state.overview=res.overview;renderOverview();await refreshAll()}
+  catch(e){toast(e.message,true)}finally{setBusy(false)}
+};
+$('autoStart').onchange=async(e)=>{
+  const enabled=e.target.checked;setBusy(true);toast(enabled?'正在安装开机自启服务…':'正在关闭开机自启…');
+  try{const res=await api('/api/autostart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled})});toast(res.message||'操作完成');state.overview=res.overview;renderOverview();await refreshAll()}
+  catch(err){toast(err.message,true);e.target.checked=!enabled}finally{setBusy(false)}
+};
+$('logTabs').onclick=e=>{const b=e.target.closest('button[data-src]');if(!b)return;state.logSrc=b.dataset.src;[...$('logTabs').children].forEach(x=>x.classList.toggle('active',x===b));renderLogs()};
+$('logRefresh').onclick=()=>refreshLogs();
+$('logAuto').onchange=()=>{if($('logAuto').checked)refreshLogs()};
+document.addEventListener('click',e=>{const el=e.target.closest('.copy');if(!el)return;const txt=el.textContent.trim();if(txt&&txt!=='—'&&txt!=='-'){navigator.clipboard?.writeText(txt).then(()=>toast('已复制：'+txt)).catch(()=>{})}});
+
+function tick(){$('clock').textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false})}
+tick();setInterval(tick,1000);
+refreshAll();refreshTailscale();refreshLogs();
+setInterval(refreshAll,2000);setInterval(refreshTailscale,7000);setInterval(refreshLogs,2500);
+</script>
+</body>
+</html>

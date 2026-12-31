@@ -1,0 +1,32 @@
+{
+  "listen": "0.0.0.0:8080",
+  "storage_root": "",
+  "vault_root": "",
+  "trash_root": "",
+  "data_dir": "",
+  "webdav": {
+    "enabled": true,
+    "listen": "0.0.0.0:8081"
+  },
+  "manager": {
+    "listen": "127.0.0.1:8090",
+    "server_exe": "",
+    "public_url": ""
+  },
+  "discovery": {
+    "enabled": true,
+    "port": 8097,
+    "name": ""
+  },
+  "ffmpeg_path": "",
+  "web_dir": "",
+  "email": {
+    "enabled": false,
+    "smtp_host": "<SMTP_HOST>",
+    "smtp_port": 465,
+    "username": "<SMTP_USERNAME>",
+    "password": "<SMTP_PASSWORD_OR_AUTH_CODE>",
+    "from": "<SMTP_FROM>",
+    "from_name": "firefly网盘"
+  }
+}
