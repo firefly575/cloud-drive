@@ -481,7 +481,18 @@ const discovering = ref(false)
 const discoverMsg = ref('')
 const TAILSCALE_KEY = 'ff_tailscale_url'
 function readTailscaleLocal() {
-  try { return localStorage.getItem(TAILSCALE_KEY) || '' } catch (e) { return '' }
+  try {
+    const local = localStorage.getItem(TAILSCALE_KEY)
+    if (local) return local
+  } catch (e) { /* ignore */ }
+  const n = nativeBridge()
+  if (n && typeof n.getTailscaleUrl === 'function') {
+    try {
+      const v = n.getTailscaleUrl()
+      if (v) return v
+    } catch (e) { /* ignore */ }
+  }
+  return ''
 }
 const tailscaleUrlInput = ref(readTailscaleLocal())
 function saveTailscaleLocal() {
@@ -490,6 +501,10 @@ function saveTailscaleLocal() {
     if (raw) localStorage.setItem(TAILSCALE_KEY, raw)
     else localStorage.removeItem(TAILSCALE_KEY)
   } catch (e) { /* ignore */ }
+  const n = nativeBridge()
+  if (n && typeof n.setTailscaleUrl === 'function') {
+    try { n.setTailscaleUrl(raw) } catch (e) { /* ignore */ }
+  }
 }
 const lanSelected = computed(() => discovered.value.some((o) => o.url === connChoice.value))
 

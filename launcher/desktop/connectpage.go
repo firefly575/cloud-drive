@@ -22,61 +22,76 @@ const connectPageTemplate = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>firefly网盘 · 设置</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #000000; --panel: #121214; --field: #1a1b1e; --field-border: #33363c;
+    --text: #f2f2f2; --muted: #8e8e93; --accent: #3fc5ff; --accent-2: #57c6fc;
+    --accent-ink: #04222e; --soft: #8cd8ff; --hover: #25272b; --selected-bg: #0e2f3f;
+    --placeholder: #6e7075; --error: #ff9aa2; --ok: #8de6c1; --link: #57c6fc;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --bg: #ffffff; --panel: #f3f5f8; --field: #ffffff; --field-border: #cbd3dc;
+      --text: #17181a; --muted: #737980; --accent: #0078d4; --accent-2: #1e9be8;
+      --accent-ink: #ffffff; --soft: #0067b8; --hover: #e8ecf1; --selected-bg: #e3f2fd;
+      --placeholder: #9aa0a6; --error: #d13438; --ok: #107c10; --link: #0067b8;
+    }
+  }
   * { box-sizing: border-box; }
   html, body { min-height: 100%; margin: 0; }
   body {
-    background: #142a30; color: #dceff7;
+    background: var(--bg); color: var(--text);
     font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
     display: flex; align-items: flex-start; justify-content: center; padding: 36px 20px 28px;
   }
   .wrap { width: 100%; max-width: 600px; }
   .brand { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-  .brand b { font-size: 24px; letter-spacing: 0.01em; color: #3fc5ff; }
-  .brand span { color: #8facb6; font-size: 13px; }
-  .sub { color: #8facb6; font-size: 13px; line-height: 1.6; margin: 0 0 14px; }
-  .reason { margin: 0 0 12px; font-size: 12.5px; line-height: 1.55; color: #ff9aa2; }
+  .brand b { font-size: 24px; letter-spacing: 0.01em; color: var(--accent); }
+  .brand span { color: var(--muted); font-size: 13px; }
+  .sub { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 0 0 14px; }
+  .reason { margin: 0 0 12px; font-size: 12.5px; line-height: 1.55; color: var(--error); }
   .reason:empty { display: none; }
   .card {
-    background: #1b333c; border: none; border-radius: 12px;
+    background: var(--panel); border: none; border-radius: 12px;
     padding: 16px 16px 16px; margin-bottom: 12px;
   }
-  .card h2 { margin: 0 0 4px; font-size: 16px; color: #dceff7; font-weight: 700; }
-  .hint { margin: 0 0 10px; font-size: 12.5px; line-height: 1.5; color: #8facb6; }
+  .card h2 { margin: 0 0 4px; font-size: 16px; color: var(--text); font-weight: 700; }
+  .hint { margin: 0 0 10px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
   .row { display: flex; gap: 8px; }
   input {
-    flex: 1; min-width: 0; height: 40px; border-radius: 8px; border: 1px solid #315663;
-    background: #23424d; color: #dceff7; padding: 0 12px; font-size: 13px; outline: none;
+    flex: 1; min-width: 0; height: 40px; border-radius: 8px; border: 1px solid var(--field-border);
+    background: var(--field); color: var(--text); padding: 0 12px; font-size: 13px; outline: none;
     font-family: ui-monospace, Consolas, "Courier New", monospace;
   }
-  input::placeholder { color: #7f9ca7; }
-  input:focus { border-color: #3fc5ff; }
+  input::placeholder { color: var(--placeholder); }
+  input:focus { border-color: var(--accent); }
   button {
     height: 40px; border-radius: 8px; border: none; padding: 0 14px;
     font-size: 13.5px; font-weight: 700; cursor: pointer; white-space: nowrap; font-family: inherit;
   }
   button:disabled { opacity: 0.45; cursor: default; }
-  button.primary { background: #3fc5ff; color: #062431; }
-  button.primary:hover:not(:disabled) { background: #63ceff; }
-  button.soft { background: #23424d; color: #bfeaff; }
-  button.soft:hover:not(:disabled) { background: #2c5260; }
+  button.primary { background: var(--accent); color: var(--accent-ink); }
+  button.primary:hover:not(:disabled) { background: var(--accent-2); }
+  button.soft { background: var(--field); border: 1px solid var(--field-border); color: var(--soft); }
+  button.soft:hover:not(:disabled) { background: var(--hover); }
   button.full { width: 100%; }
   .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .msg { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55; color: #8facb6; min-height: 18px; }
+  .msg { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); min-height: 18px; }
   .msg:empty { display: none; }
-  .msg.err { color: #ff9aa2; }
-  .msg.ok { color: #8de6c1; }
+  .msg.err { color: var(--error); }
+  .msg.ok { color: var(--ok); }
   .list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
   .srv {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%;
-    height: auto; padding: 10px 12px; background: #23424d;
-    border: 1px solid transparent; border-radius: 8px; color: #dceff7; text-align: left;
+    height: auto; padding: 10px 12px; background: var(--field);
+    border: 1px solid var(--field-border); border-radius: 8px; color: var(--text); text-align: left;
   }
-  .srv:hover { background: #2c5260; }
-  .srv.active { background: #27505e; border-color: #3fc5ff; }
+  .srv:hover { background: var(--hover); }
+  .srv.active { background: var(--selected-bg); border-color: var(--accent); }
   .srv .name { font-weight: 700; font-size: 13px; }
-  .srv .url { color: #3fc5ff; font-size: 12px; font-family: ui-monospace, Consolas, "Courier New", monospace; word-break: break-all; }
-  .empty { color: #8facb6; font-size: 12.5px; line-height: 1.55; padding: 2px 0; }
+  .srv .url { color: var(--link); font-size: 12px; font-family: ui-monospace, Consolas, "Courier New", monospace; word-break: break-all; }
+  .empty { color: var(--muted); font-size: 12.5px; line-height: 1.55; padding: 2px 0; }
 </style>
 </head>
 <body>

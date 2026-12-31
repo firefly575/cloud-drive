@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ff_bg">#000000</color>
+    <color name="ff_panel">#121214</color>
+    <color name="ff_amber">#3FC5FF</color>
+    <color name="ff_text">#F2F2F2</color>
+    <color name="ff_muted">#8E8E93</color>
+</resources>

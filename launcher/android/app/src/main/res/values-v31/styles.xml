@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="FireflyTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="FireflyTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ff_bg</item>
         <item name="android:statusBarColor">@color/ff_bg</item>
         <item name="android:navigationBarColor">@color/ff_bg</item>
         <item name="android:colorAccent">@color/ff_amber</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <!-- Android 12+ always shows a system splash; keep it as a plain dark
-             background with no logo/icon so the app opens straight into the UI. -->
         <item name="android:windowSplashScreenBackground">@color/ff_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/ff_bg</item>

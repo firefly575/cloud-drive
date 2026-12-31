@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -72,13 +73,20 @@ public class MainActivity extends Activity {
     private static final String PREF_KEY_LAN = "lan_url";
     private static final String PREF_KEY_MODE = "connect_mode";
 
-    private static final int COLOR_BG = 0xFF142A30;
-    private static final int COLOR_PANEL = 0xFF1B333C;
-    private static final int COLOR_FIELD = 0xFF23424D;
-    private static final int COLOR_ACCENT = 0xFF3FC5FF;
-    private static final int COLOR_ACCENT_INK = 0xFF062431;
-    private static final int COLOR_TEXT = 0xFFDCEFF7;
-    private static final int COLOR_MUTED = 0xFF8FACB6;
+    private boolean nightMode;
+    private int colorBg;
+    private int colorPanel;
+    private int colorField;
+    private int colorFieldStroke;
+    private int colorAccent;
+    private int colorAccentInk;
+    private int colorText;
+    private int colorMuted;
+    private int colorSoftText;
+    private int colorHint;
+    private int colorSelectedBg;
+    private int colorError;
+    private int colorStatus;
 
     private WebView webView;
     private View overlay;
@@ -105,13 +113,14 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         downloadManager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        applyTheme();
         configureSystemBars();
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(COLOR_BG);
+        root.setBackgroundColor(colorBg);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(COLOR_BG);
+        webView.setBackgroundColor(colorBg);
         webView.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         configureWebView();
@@ -137,24 +146,64 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Dark, immersive status bar and navigation bar matching the app theme. */
+    /** Follows the system theme: black base in dark mode, white base in light mode; blue accents. */
+    private void applyTheme() {
+        int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        nightMode = mode == Configuration.UI_MODE_NIGHT_YES;
+        if (nightMode) {
+            colorBg = 0xFF000000;
+            colorPanel = 0xFF121214;
+            colorField = 0xFF1A1B1E;
+            colorFieldStroke = 0xFF33363C;
+            colorAccent = 0xFF3FC5FF;
+            colorAccentInk = 0xFF04222E;
+            colorText = 0xFFF2F2F2;
+            colorMuted = 0xFF8E8E93;
+            colorSoftText = 0xFF8CD8FF;
+            colorHint = 0xFF6E7075;
+            colorSelectedBg = 0xFF0E2F3F;
+            colorError = 0xFFFF9AA2;
+            colorStatus = 0xFF8CD8FF;
+        } else {
+            colorBg = 0xFFFFFFFF;
+            colorPanel = 0xFFF3F5F8;
+            colorField = 0xFFFFFFFF;
+            colorFieldStroke = 0xFFCBD3DC;
+            colorAccent = 0xFF0078D4;
+            colorAccentInk = 0xFFFFFFFF;
+            colorText = 0xFF17181A;
+            colorMuted = 0xFF737980;
+            colorSoftText = 0xFF0067B8;
+            colorHint = 0xFF9AA0A6;
+            colorSelectedBg = 0xFFE3F2FD;
+            colorError = 0xFFD13438;
+            colorStatus = 0xFF0067B8;
+        }
+    }
+
+    /** System bar colors matching black (dark mode) or white (light mode) base. */
     private void configureSystemBars() {
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        w.setStatusBarColor(COLOR_BG);
-        w.setNavigationBarColor(COLOR_BG);
+        w.setStatusBarColor(colorBg);
+        w.setNavigationBarColor(colorBg);
         if (Build.VERSION.SDK_INT >= 29) {
             w.setStatusBarContrastEnforced(false);
             w.setNavigationBarContrastEnforced(false);
         }
-        w.getDecorView().setSystemUiVisibility(0);
+        int flags = 0;
+        if (!nightMode) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        w.getDecorView().setSystemUiVisibility(flags);
     }
 
     private ProgressBar buildProgressBar() {
         ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(100);
         pb.setProgress(0);
-        pb.setProgressTintList(ColorStateList.valueOf(COLOR_ACCENT));
+        pb.setProgressTintList(ColorStateList.valueOf(colorAccent));
         pb.setProgressBackgroundTintList(ColorStateList.valueOf(0x00000000));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP);
@@ -349,6 +398,22 @@ public class MainActivity extends Activity {
                 if (publicInput != null) publicInput.setText(norm);
             });
         }
+
+        @JavascriptInterface
+        public String getTailscaleUrl() {
+            return prefs().getString(PREF_KEY_TS, "");
+        }
+
+        @JavascriptInterface
+        public void setTailscaleUrl(String url) {
+            String raw = url == null ? "" : url.trim();
+            if (TextUtils.isEmpty(raw)) {
+                prefs().edit().remove(PREF_KEY_TS).apply();
+                return;
+            }
+            String norm = normalizeServerUrl(raw);
+            if (!TextUtils.isEmpty(norm)) prefs().edit().putString(PREF_KEY_TS, norm).apply();
+        }
     }
 
     private void startSystemDownload(String url, String name, String mime) {
@@ -405,15 +470,15 @@ public class MainActivity extends Activity {
     }
 
     private GradientDrawable inputBg() {
-        GradientDrawable d = roundedBg(COLOR_FIELD, 8);
-        d.setStroke(dp(1), 0xFF315663);
+        GradientDrawable d = roundedBg(colorField, 8);
+        d.setStroke(dp(1), colorFieldStroke);
         return d;
     }
 
     private TextView makeHint(String text, int topDp) {
         TextView v = new TextView(this);
         v.setText(text);
-        v.setTextColor(COLOR_MUTED);
+        v.setTextColor(colorMuted);
         v.setTextSize(12.5f);
         v.setPadding(0, dp(topDp), 0, 0);
         return v;
@@ -422,7 +487,7 @@ public class MainActivity extends Activity {
     private LinearLayout makeSection(LinearLayout parent, String titleText) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedBg(COLOR_PANEL, 12));
+        card.setBackground(roundedBg(colorPanel, 12));
         card.setPadding(dp(16), dp(14), dp(16), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -431,7 +496,7 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(titleText);
-        title.setTextColor(COLOR_TEXT);
+        title.setTextColor(colorText);
         title.setTextSize(16);
         title.setTypeface(null, Typeface.BOLD);
         card.addView(title);
@@ -442,8 +507,8 @@ public class MainActivity extends Activity {
     private EditText makeInput(String hint, int topMarginDp) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setHintTextColor(0xFF7F9CA7);
-        e.setTextColor(COLOR_TEXT);
+        e.setHintTextColor(colorHint);
+        e.setTextColor(colorText);
         e.setTextSize(14);
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -463,11 +528,13 @@ public class MainActivity extends Activity {
         b.setTextSize(14);
         b.setTypeface(null, Typeface.BOLD);
         if (primary) {
-            b.setBackground(roundedBg(COLOR_ACCENT, 8));
-            b.setTextColor(COLOR_ACCENT_INK);
+            b.setBackground(roundedBg(colorAccent, 8));
+            b.setTextColor(colorAccentInk);
         } else {
-            b.setBackground(roundedBg(COLOR_FIELD, 8));
-            b.setTextColor(0xFFBFEAFF);
+            GradientDrawable g = roundedBg(colorField, 8);
+            g.setStroke(dp(1), colorFieldStroke);
+            b.setBackground(g);
+            b.setTextColor(colorSoftText);
         }
         b.setStateListAnimator(null);
         b.setElevation(0);
@@ -481,7 +548,7 @@ public class MainActivity extends Activity {
 
     private View buildOverlay() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(COLOR_BG);
+        scroll.setBackgroundColor(colorBg);
         scroll.setFillViewport(true);
         scroll.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -489,25 +556,25 @@ public class MainActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(COLOR_BG);
+        box.setBackgroundColor(colorBg);
         box.setPadding(dp(20), dp(28), dp(20), dp(24));
 
         TextView title = new TextView(this);
         title.setText("firefly 网盘");
-        title.setTextColor(COLOR_ACCENT);
+        title.setTextColor(colorAccent);
         title.setTextSize(24);
         title.setTypeface(null, Typeface.BOLD);
         box.addView(title);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("选择一种方式连接你的服务器");
-        subtitle.setTextColor(COLOR_MUTED);
+        subtitle.setTextColor(colorMuted);
         subtitle.setTextSize(13.5f);
         subtitle.setPadding(0, dp(6), 0, dp(14));
         box.addView(subtitle);
 
         statusText = new TextView(this);
-        statusText.setTextColor(COLOR_ACCENT);
+        statusText.setTextColor(colorStatus);
         statusText.setTextSize(13f);
         statusText.setLineSpacing(dp(3), 1f);
         statusText.setPadding(0, 0, 0, dp(10));
@@ -654,7 +721,7 @@ public class MainActivity extends Activity {
             } else {
                 TextView empty = new TextView(this);
                 empty.setText("还没有搜索");
-                empty.setTextColor(COLOR_MUTED);
+                empty.setTextColor(colorMuted);
                 empty.setTextSize(12.5f);
                 empty.setPadding(0, dp(2), 0, dp(2));
                 lanList.addView(empty);
@@ -674,11 +741,11 @@ public class MainActivity extends Activity {
     private void addLanRow(String name, String url) {
         TextView row = new TextView(this);
         row.setText(name + "\n" + url);
-        row.setTextColor(COLOR_TEXT);
+        row.setTextColor(colorText);
         row.setTextSize(13.5f);
         row.setLineSpacing(dp(2), 1f);
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        row.setBackground(roundedBg(COLOR_FIELD, 8));
+        row.setBackground(roundedBg(colorField, 8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(8);
@@ -697,10 +764,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < lanItemViews.size(); i++) {
             boolean sel = lanItemUrls.get(i).equals(selectedLanUrl);
             TextView row = lanItemViews.get(i);
-            GradientDrawable bg = roundedBg(sel ? 0xFF27505E : COLOR_FIELD, 8);
-            if (sel) bg.setStroke(dp(1), COLOR_ACCENT);
+            GradientDrawable bg = roundedBg(sel ? colorSelectedBg : colorField, 8);
+            if (sel) bg.setStroke(dp(1), colorAccent);
             row.setBackground(bg);
-            row.setTextColor(sel ? 0xFFBFEAFF : COLOR_TEXT);
+            row.setTextColor(sel ? colorSoftText : colorText);
         }
         updateActionButtons();
     }
@@ -778,7 +845,7 @@ public class MainActivity extends Activity {
         if (statusText == null) return;
         boolean empty = TextUtils.isEmpty(message);
         statusText.setVisibility(empty ? View.GONE : View.VISIBLE);
-        statusText.setTextColor(error ? 0xFFFF9AA2 : 0xFF8CD8FF);
+        statusText.setTextColor(error ? colorError : colorStatus);
         statusText.setText(empty ? "" : message);
     }
 

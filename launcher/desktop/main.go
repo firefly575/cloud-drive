@@ -28,6 +28,7 @@ import (
 	"firefly-launcher/internal/w32"
 	"firefly-launcher/internal/webview2"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 const (
@@ -400,6 +401,16 @@ func main() {
 	}
 }
 
+func systemUsesLightTheme() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("AppsUseLightTheme")
+	return err == nil && v == 1
+}
+
 func configureWebView(a *appState, wv webview2.WebView, devtools bool) {
 	if s, err := wv.Settings(); err == nil && s != nil {
 		dbg("settings ok")
@@ -417,8 +428,12 @@ func configureWebView(a *appState, wv webview2.WebView, devtools bool) {
 	} else {
 		dbg("settings error: %v", err)
 	}
-	// Dark background before first paint to avoid a white flash.
-	dbg("SetBackgroundColor: %v", wv.SetBackgroundColor(0x14, 0x2A, 0x30))
+	// Match the system theme background before first paint to avoid a flash.
+	bg := byte(0)
+	if systemUsesLightTheme() {
+		bg = 255
+	}
+	dbg("SetBackgroundColor: %v", wv.SetBackgroundColor(bg, bg, bg))
 	scale := systemScale()
 	wv.SetSize(int(920*scale), int(620*scale), webview2.HintMin)
 	dbg("configured")
@@ -492,6 +507,7 @@ func configureWebView(a *appState, wv webview2.WebView, devtools bool) {
 	wv.Init(`(function () {
   if (window.FireflyNative) return;
   var curPublic = ` + jsonQuote(a.publicURL) + `;
+  var curTailscale = ` + jsonQuote(a.tailscaleURL) + `;
   window.FireflyNative = {
     platform: 'windows',
     serverOptions: function () {
@@ -501,6 +517,11 @@ func configureWebView(a *appState, wv webview2.WebView, devtools bool) {
     setPublicUrl: function (url) {
       curPublic = String(url || '');
       if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage('set-public-url:' + curPublic);
+    },
+    getTailscaleUrl: function () { return curTailscale; },
+    setTailscaleUrl: function (url) {
+      curTailscale = String(url || '');
+      if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage('set-tailscale-url:' + curTailscale);
     },
     switchServer: function (url) {
       if (url && window.chrome && window.chrome.webview) window.chrome.webview.postMessage('switch-server:' + String(url));
