@@ -10,20 +10,22 @@ import (
 	"encoding/base64"
 	_ "embed"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
 	"unsafe"
-
 )
 
 //go:embed assets/firefly-console.exe
@@ -36,9 +38,11 @@ var serverExeBytes []byte
 var managerExeBytes []byte
 
 const (
-	repoURL       = "https://github.com/firefly575/cloud-drive.git"
-	repoBranch    = "main"
-	repoZipURL    = "https://github.com/firefly575/cloud-drive/archive/refs/heads/" + repoBranch + ".zip"
+	repoUser       = "firefly575"
+	repoName       = "cloud-drive"
+	repoURL        = "https://github.com/" + repoUser + "/" + repoName + ".git"
+	repoBranch     = "main"
+	repoZipURL     = "https://github.com/" + repoUser + "/" + repoName + "/archive/refs/heads/" + repoBranch + ".zip"
 	consoleExeName = "firefly-console.exe"
 	serverExeName  = "firefly.exe"
 	managerExeName = "firefly-manager.exe"
@@ -211,58 +215,219 @@ func desktopDir() (string, error) {
 	return "", errors.New("找不到桌面目录")
 }
 
-// downloadZip fetches the repository archive from GitHub with retries.
+func newDownloadClient() *http.Client {
+	tr := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   7 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		IdleConnTimeout:       30 * time.Second,
+	}
+	return &http.Client{Transport: tr, Timeout: 90 * time.Second}
+}
+
+func fetchURL(client *http.Client, u string, onBytes func(cur, total int64)) ([]byte, error) {
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "firefly-server-setup/1.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("HTTP %d (%s)", resp.StatusCode, u)
+	}
+	total := resp.ContentLength
+	var buf bytes.Buffer
+	chunk := make([]byte, 64*1024)
+	for {
+		n, rerr := resp.Body.Read(chunk)
+		if n > 0 {
+			buf.Write(chunk[:n])
+			if onBytes != nil {
+				onBytes(int64(buf.Len()), total)
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, rerr
+		}
+	}
+	if buf.Len() == 0 {
+		return nil, errors.New("下载内容为空")
+	}
+	return buf.Bytes(), nil
+}
+
+type jsdFlat struct {
+	Files []struct {
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	} `json:"files"`
+}
+
+// downloadZipFromJsDelivr rebuilds the repository archive file by file through
+// the jsDelivr CDN, which is reachable in mainland China when GitHub is not.
+func downloadZipFromJsDelivr(client *http.Client, progress func(int)) ([]byte, error) {
+	metaURL := "https://data.jsdelivr.com/v1/package/gh/" + repoUser + "/" + repoName + "@" + repoBranch + "/flat"
+	metaBytes, err := fetchURL(client, metaURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	var meta jsdFlat
+	if err := json.Unmarshal(metaBytes, &meta); err != nil {
+		return nil, fmt.Errorf("jsDelivr 列表解析失败：%w", err)
+	}
+	var files []string
+	var total int64
+	for _, f := range meta.Files {
+		name := strings.TrimPrefix(strings.ReplaceAll(f.Name, "\\", "/"), "/")
+		if name == "" || strings.HasSuffix(name, "/") || strings.Contains(name, "..") {
+			continue
+		}
+		files = append(files, name)
+		total += f.Size
+	}
+	if len(files) == 0 {
+		return nil, errors.New("jsDelivr 未返回文件列表")
+	}
+
+	type fetched struct {
+		idx  int
+		data []byte
+		err  error
+	}
+	jobs := make(chan int)
+	results := make(chan fetched, len(files))
+	workers := 2
+	if len(files) < workers {
+		workers = len(files)
+	}
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				name := files[i]
+				primary := "https://cdn.jsdelivr.net/gh/" + repoUser + "/" + repoName + "@" + repoBranch + "/" + name
+				data, ferr := fetchURL(client, primary, nil)
+				if ferr != nil {
+					alt := "https://fastly.jsdelivr.net/gh/" + repoUser + "/" + repoName + "@" + repoBranch + "/" + name
+					data, ferr = fetchURL(client, alt, nil)
+				}
+				if ferr != nil {
+					raw := "https://raw.githubusercontent.com/" + repoUser + "/" + repoName + "/" + repoBranch + "/" + name
+					for _, proxy := range []string{"https://gh-proxy.com/", "https://hk.gh-proxy.com/"} {
+						data, ferr = fetchURL(client, proxy+raw, nil)
+						if ferr == nil {
+							break
+						}
+					}
+				}
+				results <- fetched{idx: i, data: data, err: ferr}
+			}
+		}()
+	}
+	go func() {
+		for i := range files {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		close(results)
+	}()
+
+	downloaded := make([][]byte, len(files))
+	var firstErr error
+	var done int64
+	for r := range results {
+		if r.err != nil {
+			if firstErr == nil {
+				firstErr = r.err
+			}
+			continue
+		}
+		downloaded[r.idx] = r.data
+		done += int64(len(r.data))
+		if progress != nil && total > 0 {
+			p := int(done * 70 / total)
+			if p > 70 {
+				p = 70
+			}
+			progress(p)
+		}
+	}
+	if firstErr != nil {
+		return nil, firstErr
+	}
+
+	var zbuf bytes.Buffer
+	zw := zip.NewWriter(&zbuf)
+	prefix := repoName + "-" + repoBranch + "/"
+	for i, name := range files {
+		w, werr := zw.Create(prefix + name)
+		if werr != nil {
+			zw.Close()
+			return nil, werr
+		}
+		if _, werr := w.Write(downloaded[i]); werr != nil {
+			zw.Close()
+			return nil, werr
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	if zbuf.Len() == 0 {
+		return nil, errors.New("jsDelivr 下载内容为空")
+	}
+	return zbuf.Bytes(), nil
+}
+
+// downloadZip fetches the repository archive from GitHub with retries, then
+// falls back to mainland-friendly mirrors and the jsDelivr CDN.
 func downloadZip(progress func(int)) ([]byte, error) {
 	urls := []string{
 		repoZipURL,
-		"https://codeload.github.com/firefly575/cloud-drive/zip/refs/heads/" + repoBranch,
+		"https://codeload.github.com/" + repoUser + "/" + repoName + "/zip/refs/heads/" + repoBranch,
+		"https://gh-proxy.com/" + repoZipURL,
+		"https://hk.gh-proxy.com/" + repoZipURL,
+		"https://gh-proxy.org/" + repoZipURL,
+		"https://ghproxy.net/" + repoZipURL,
+		"https://ghfast.top/" + repoZipURL,
+		"https://github.moeyy.xyz/" + repoZipURL,
 	}
 	var lastErr error
-	client := &http.Client{Timeout: 180 * time.Second}
-	for _, u := range urls {
-		for attempt := 0; attempt < 2; attempt++ {
-			req, _ := http.NewRequest("GET", u, nil)
-			req.Header.Set("User-Agent", "firefly-server-setup/1.0")
-			resp, err := client.Do(req)
-			if err != nil {
-				lastErr = err
-				time.Sleep(800 * time.Millisecond)
-				continue
+	client := newDownloadClient()
+	report := func(cur, total int64) {
+		if total > 0 && progress != nil {
+			p := int(cur * 70 / total)
+			if p > 70 {
+				p = 70
 			}
-			if resp.StatusCode != 200 {
-				lastErr = fmt.Errorf("HTTP %d (%s)", resp.StatusCode, u)
-				resp.Body.Close()
-				continue
-			}
-			total := resp.ContentLength
-			var buf bytes.Buffer
-			chunk := make([]byte, 64*1024)
-			for {
-				n, rerr := resp.Body.Read(chunk)
-				if n > 0 {
-					buf.Write(chunk[:n])
-					if total > 0 && progress != nil {
-						p := int(int64(buf.Len()) * 70 / total)
-						if p > 70 {
-							p = 70
-						}
-						progress(p)
-					}
-				}
-				if rerr == io.EOF {
-					break
-				}
-				if rerr != nil {
-					lastErr = rerr
-					buf.Reset()
-					break
-				}
-			}
-			resp.Body.Close()
-			if buf.Len() > 0 {
-				return buf.Bytes(), nil
-			}
+			progress(p)
 		}
+	}
+	for _, u := range urls {
+		data, err := fetchURL(client, u, report)
+		if err == nil && len(data) > 0 {
+			return data, nil
+		}
+		lastErr = err
+	}
+	if data, err := downloadZipFromJsDelivr(client, progress); err == nil && len(data) > 0 {
+		return data, nil
+	} else if err != nil {
+		lastErr = err
 	}
 	if lastErr == nil {
 		lastErr = errors.New("下载失败")
@@ -406,7 +571,7 @@ func runInstall() {
 	}
 	// 2) 源代码：从 GitHub main 下载，仅作为源码参考/自行构建用；下载失败不影响开箱即用。
 	srcNote := "已下载到：" + srcDir
-	uiState("正在从 GitHub 下载服务端源代码…", repoURL, 78)
+	uiState("正在下载服务端源代码（GitHub / 国内镜像）…", repoURL, 78)
 	data, derr := downloadZip(func(p int) {
 		setProgress(78 + p/7)
 	})

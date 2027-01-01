@@ -7,6 +7,7 @@ Firefly 是一个自托管的私有网盘，包含 Go 服务端、Vue 3 Web 前�
 
 - 仓库：<https://github.com/firefly575/cloud-drive>
 - 客户端与服务端安装器下载：[Releases](https://github.com/firefly575/cloud-drive/releases)
+  - 国内访问 GitHub 不稳定时可用镜像下载服务端安装器：[firefly-server-setup.exe 镜像](https://gh-proxy.com/https://github.com/firefly575/cloud-drive/releases/latest/download/firefly-server-setup.exe)（备用：`https://hk.gh-proxy.com/` + 原链接）
 - 许可证：[AGPL-3.0](./LICENSE)
 
 > [!WARNING]
@@ -34,7 +35,7 @@ Firefly 是一个自托管的私有网盘，包含 Go 服务端、Vue 3 Web 前�
 - **离线设置页**：没有连接服务器或尚未登录时，设置页（`/settings`、`/settings/cache`）仍然可以打开，可查看/修改公网地址、传输并发设置、清理本地缓存；账号与服务端信息会在连接恢复后自动加载。桌面端托盘菜单同样可以在不连接服务器时打开内置本地设置页。
 - **服务端图形化控制台**：Windows 原生窗口程序 `firefly-console.exe`，可查看服务状态/版本/运行时长/公网地址/WebDAV 状态与三类储存目录，一键启动、停止、重启服务端，打开网盘和管理器面板，修改并保存公网地址、用户文件储存路径、WebDAV 启用状态与监听地址、验证码发信邮箱（SMTP 主机/端口/账号/授权码/发件人）（保存后自动重启服务端生效）。
 - **用户文件储存路径（普通文件 / 加密文件 / 回收站分别可设）**：服务端支持 `storage_root`（普通文件）、`vault_root`（加密空间/隐藏文件）、`trash_root`（回收站/litter）三个独立储存目录，图形化控制台提供三个输入框分别填写并保存；默认都在 C 盘当前用户文件夹（`C:\Users\<用户名>\FireflyServer\files`、`encrypted`、`trash`），留空保存恢复默认。旧版只写了 `storage_root` 的 `config.json` 自动兼容原有 `<storage_root>/encryption`、`<storage_root>/litter` 目录结构，不改动已有文件。
-- **服务端一键安装器（开箱即用）**：`firefly-server-setup.exe` 内置预编译的服务端 `firefly.exe`（含内嵌 Web UI）、`firefly-manager.exe` 和图形化控制台 `firefly-console.exe`，双击安装到 `%LOCALAPPDATA%\FireflyServer` 并在桌面创建「Firefly 服务器控制台」快捷方式；首次启动控制台自动生成默认 `config.json`（C 盘用户文件夹储存路径）即可直接使用。同时会尽力从 GitHub（本仓库 `main` 分支）下载服务端源代码到 `source\` 供参考/自行构建，下载失败也不影响使用。
+- **服务端一键安装器（开箱即用）**：`firefly-server-setup.exe` 内置预编译的服务端 `firefly.exe`（含内嵌 Web UI）、`firefly-manager.exe` 和图形化控制台 `firefly-console.exe`，双击安装到 `%LOCALAPPDATA%\FireflyServer` 并在桌面创建「Firefly 服务器控制台」快捷方式；首次启动控制台自动生成默认 `config.json`（C 盘用户文件夹储存路径）即可直接使用。同时会尽力把本仓库 `main` 分支的服务端源代码下载到 `source\` 供参考/自行构建：依次尝试 GitHub 直连、`gh-proxy.com` / `hk.gh-proxy.com` / `gh-proxy.org` 等国内镜像，最后回退到 jsDelivr CDN，下载失败也不影响内置程序使用。
 - **多用户与邮箱**：注册、登录、修改密码、通过邮箱验证码找回密码和绑定/换绑邮箱。
 - **本地磁盘扫描导入**：把服务器本地目录导入到网盘账号，并支持目录/文件对账（reconcile）和隐藏/解除隐藏。**重复导入修复**：通过 `files.is_ref` 引用标记与内容指纹去重，重复扫描同一目录时会跳过已导入的文件（返回 `imported_files` / `imported_dirs` / `skipped` 统计，提示「跳过 N 个内容重复的文件」），不会在网盘里再次生成重复条目，也不会删除或移动磁盘上的原文件。
 - **服务器管理器**：本地管理面板（默认 `127.0.0.1:8090`），启停/重启服务端、查看运行状态、磁盘/内存指标和日志、修改公网地址等配置、检测 Tailscale 状态。
@@ -53,7 +54,7 @@ Firefly 是一个自托管的私有网盘，包含 Go 服务端、Vue 3 Web 前�
 
 ## 快速上手（使用 Releases 安装包，开箱即用）
 
-1. **安装服务端**：从 [Releases](https://github.com/firefly575/cloud-drive/releases) 下载并双击 `firefly-server-setup.exe`。安装器会把内置的 `firefly.exe`、`firefly-manager.exe`、`firefly-console.exe` 释放到 `%LOCALAPPDATA%\FireflyServer\`，在桌面创建「Firefly 服务器控制台」快捷方式，并尝试下载服务端源代码到 `%LOCALAPPDATA%\FireflyServer\source\`（下载失败不影响使用）。
+1. **安装服务端**：从 [Releases](https://github.com/firefly575/cloud-drive/releases) 下载并双击 `firefly-server-setup.exe`（国内访问 GitHub 不稳定时可用上面的 gh-proxy 镜像链接）。安装器会把内置的 `firefly.exe`、`firefly-manager.exe`、`firefly-console.exe` 释放到 `%LOCALAPPDATA%\FireflyServer\`，在桌面创建「Firefly 服务器控制台」快捷方式，并尝试下载服务端源代码到 `%LOCALAPPDATA%\FireflyServer\source\`（自动在 GitHub 直连、国内镜像和 jsDelivr 间切换；下载失败不影响使用）。
 2. **启动服务端**：双击桌面「Firefly 服务器控制台」→ 点击「▶ 启动服务端」即可，无需编译或手动编辑配置。首次打开控制台会在其所在目录自动生成默认 `config.json`：
    - 普通文件：`C:\Users\<用户名>\FireflyServer\files`
    - 加密文件：`C:\Users\<用户名>\FireflyServer\encrypted`
@@ -152,7 +153,7 @@ cloud-drive/
 | FFmpeg（可选） | 用于视频缩略图和 HLS 转码；未配置时普通上传、下载、图片预览等不受影响 |
 | Windows 桌面客户端 | Windows 10/11 x64、Microsoft Edge WebView2 Runtime；Go 1.23+ 构建 |
 | Android 客户端 | JDK **17**、Android SDK（compileSdk/targetSdk **35**）、Android Gradle Plugin 8.13.0、Gradle **9.x**（本项目使用 9.5.0 验证） |
-| 服务端图形化控制台 / 安装器 | Windows 10/11 x64；Go 1.23+ 构建；安装器下载源码需能访问 `github.com`；作为 Windows 服务启停时需管理员权限 |
+| 服务端图形化控制台 / 安装器 | Windows 10/11 x64；Go 1.23+ 构建；安装器下载源码会自动尝试 GitHub 直连 / 国内镜像 / jsDelivr；作为 Windows 服务启停时需管理员权限 |
 
 ---
 
